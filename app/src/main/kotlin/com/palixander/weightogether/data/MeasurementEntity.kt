@@ -291,6 +291,8 @@ data class MeasurementEntity(
     val ratingHeightOrigin: RatingHeightOrigin = RatingHeightOrigin.CAPTURED,
     @ColumnInfo(defaultValue = "'LEGACY'")
     val origin: MeasurementOrigin = MeasurementOrigin.LEGACY,
+    /** Local user note for this measurement; never synced to Health Connect. */
+    val comment: String? = null,
 ) {
     val values: MeasurementValues
         get() = checkNotNull(fullValues) { "Weight-only measurement $id has no composition values" }

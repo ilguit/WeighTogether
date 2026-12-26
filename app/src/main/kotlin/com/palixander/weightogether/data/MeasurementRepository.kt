@@ -21,6 +21,8 @@ import com.palixander.weightogether.domain.PendingMeasurementId
 import com.palixander.weightogether.domain.PendingMeasurementPreview
 import com.palixander.weightogether.domain.RestorePendingResult
 import com.palixander.weightogether.domain.isComplete
+import com.palixander.weightogether.domain.isValidMeasurementComment
+import com.palixander.weightogether.domain.normalizeMeasurementComment
 import com.palixander.weightogether.domain.toRawScaleMeasurement
 import com.palixander.weightogether.domain.toUserProfileOrNull
 import com.palixander.weightogether.domain.routing.MatchingEngine
@@ -226,6 +228,43 @@ class MeasurementRepository(
         return persistEdited(current, updated)
     }
 
+    suspend fun update(
+        id: String,
+        values: MeasurementValues,
+        comment: String?,
+    ): MeasurementMutationResult {
+        if (!values.isValid() || !isValidMeasurementComment(comment)) {
+            return MeasurementMutationResult.Invalid
+        }
+        val current = dao.get(id) ?: return MeasurementMutationResult.NotFound
+        if (current.measurementType != MeasurementType.FULL) return MeasurementMutationResult.Invalid
+        val normalizedComment = normalizeMeasurementComment(comment)
+        val edited = current.copy(
+            weightKg = values.weightKg,
+            impedanceOhm = values.impedanceOhm,
+            bmi = values.bmi,
+            bodyFatPercent = values.bodyFatPercent,
+            bodyFatMassKg = values.bodyFatMassKg,
+            waterPercent = values.waterPercent,
+            waterMassKg = values.waterMassKg,
+            muscleMassKg = values.muscleMassKg,
+            skeletalMuscleMassKg = values.skeletalMuscleMassKg,
+            boneMassKg = values.boneMassKg,
+            proteinPercent = values.proteinPercent,
+            proteinMassKg = values.proteinMassKg,
+            visceralFatLevel = values.visceralFatLevel,
+            basalMetabolicRateKcal = values.basalMetabolicRateKcal,
+            metabolicAge = values.metabolicAge,
+            leanBodyMassKg = values.leanBodyMassKg,
+            comment = normalizedComment,
+        )
+        if (edited == current) return MeasurementMutationResult.Success
+        if (edited.copy(comment = current.comment) == current) {
+            return applyComment(current.id, normalizedComment)
+        }
+        return persistEdited(current, edited)
+    }
+
     suspend fun updateWeightOnly(
         id: String,
         weightKg: Double,
@@ -236,6 +275,39 @@ class MeasurementRepository(
             return MeasurementMutationResult.Invalid
         }
         return persistEdited(current, current.copy(weightKg = weightKg))
+    }
+
+    /**
+     * Stores only the local note: it neither marks the measurement as manually edited nor
+     * changes Health Connect status, policy, or sync scheduling.
+     */
+    suspend fun updateComment(id: String, comment: String?): MeasurementMutationResult {
+        if (!isValidMeasurementComment(comment)) return MeasurementMutationResult.Invalid
+        val normalizedComment = normalizeMeasurementComment(comment)
+        val current = dao.get(id) ?: return MeasurementMutationResult.NotFound
+        if (current.comment == normalizedComment) return MeasurementMutationResult.Success
+        return applyComment(current.id, normalizedComment)
+    }
+
+    suspend fun updateWeightOnly(
+        id: String,
+        weightKg: Double,
+        comment: String?,
+    ): MeasurementMutationResult {
+        if (!weightKg.isFinite() || weightKg < 0.0 || !isValidMeasurementComment(comment)) {
+            return MeasurementMutationResult.Invalid
+        }
+        val current = dao.get(id) ?: return MeasurementMutationResult.NotFound
+        if (current.measurementType != MeasurementType.WEIGHT_ONLY) {
+            return MeasurementMutationResult.Invalid
+        }
+        val normalizedComment = normalizeMeasurementComment(comment)
+        val edited = current.copy(weightKg = weightKg, comment = normalizedComment)
+        if (edited == current) return MeasurementMutationResult.Success
+        if (edited.copy(comment = current.comment) == current) {
+            return applyComment(current.id, normalizedComment)
+        }
+        return persistEdited(current, edited)
     }
 
     suspend fun delete(id: String): MeasurementMutationResult =
@@ -404,6 +476,16 @@ class MeasurementRepository(
 
     private fun requireMultiAccountPersistence(): RoomMeasurementPersistence =
         requireNotNull(multiAccountPersistence) { "Multi-account persistence is not configured" }
+
+    private suspend fun applyComment(
+        id: String,
+        normalizedComment: String?,
+    ): MeasurementMutationResult =
+        if (dao.updateComment(id, normalizedComment) == 0) {
+            MeasurementMutationResult.NotFound
+        } else {
+            MeasurementMutationResult.Success
+        }
 
     private suspend fun persistEdited(
         current: MeasurementEntity,

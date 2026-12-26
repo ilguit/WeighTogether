@@ -2,12 +2,14 @@ package com.palixander.weightogether.data
 
 import androidx.room.withTransaction
 import com.palixander.weightogether.domain.ExternalSyncPolicy
+import com.palixander.weightogether.domain.MeasurementOrigin
 import com.palixander.weightogether.domain.ManualWeightOwner
 import com.palixander.weightogether.domain.ManualWeightRequest
 import com.palixander.weightogether.domain.ManualWeightResult
-import com.palixander.weightogether.domain.MeasurementOrigin
 import com.palixander.weightogether.domain.canonicalManualWeight
 import com.palixander.weightogether.domain.isValidManualWeight
+import com.palixander.weightogether.domain.isValidMeasurementComment
+import com.palixander.weightogether.domain.normalizeMeasurementComment
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID
@@ -44,6 +46,7 @@ class ManualWeightRepository(
         owner: ManualWeightOwner.Human,
         allowDuplicate: Boolean,
     ): ManualWeightResult {
+        if (!isValidMeasurementComment(request.comment)) return ManualWeightResult.Invalid
         val account = database.accountDao().get(owner.accountId.value) ?: return ManualWeightResult.OwnerUnavailable
         val dao = database.multiAccountMeasurementDao()
         dao.get(request.requestId)?.let { existing ->
@@ -77,6 +80,7 @@ class ManualWeightRepository(
             ratingHeightCm = account.heightCm,
             externalSyncPolicy = if (isPrimary) ExternalSyncPolicy.AUTO.name else ExternalSyncPolicy.ACCOUNT_LOCAL.name,
             healthConnectStatus = if (isPrimary) SyncStatus.PENDING.name else SyncStatus.LOCAL_ONLY.name,
+            comment = normalizeMeasurementComment(request.comment),
         )
         check(dao.insert(measurement) != -1L) { "Manual weight insert conflict" }
         return ManualWeightResult.Saved(measurement.id, measurement.measuredAt)

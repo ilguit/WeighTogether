@@ -356,6 +356,152 @@ class MeasurementRepositoryTest {
     }
 
     @Test
+    fun updateCommentStoresOnlyNoteWithoutEditingOrScheduling() = runBlocking {
+        val dao = FakeMeasurementDao()
+        val original = measurement(
+            id = "noted",
+            healthConnectStatus = SyncStatus.SYNCED,
+        ).copy(healthConnectWeightSynced = true)
+        dao.values[original.id] = original
+        val scheduler = FakeSyncScheduler()
+        val repository = repository(dao, scheduler)
+
+        val result = repository.updateComment(original.id, "  Вечером\n после   зала  ")
+
+        assertEquals(MeasurementMutationResult.Success, result)
+        assertEquals(
+            original.copy(comment = "Вечером после зала"),
+            dao.values.getValue(original.id),
+        )
+        assertTrue(scheduler.cancelled.isEmpty())
+        assertTrue(scheduler.enqueued.isEmpty())
+    }
+
+    @Test
+    fun updateCommentRejectsOverlongNoteAndMissingMeasurement() = runBlocking {
+        val dao = FakeMeasurementDao()
+        dao.values["noted"] = measurement(id = "noted")
+        val repository = repository(dao, FakeSyncScheduler())
+
+        assertEquals(
+            MeasurementMutationResult.Invalid,
+            repository.updateComment("noted", "x".repeat(201)),
+        )
+        assertEquals(
+            MeasurementMutationResult.NotFound,
+            repository.updateComment("missing", "note"),
+        )
+        assertEquals(
+            MeasurementMutationResult.Success,
+            repository.updateComment("noted", "x".repeat(200)),
+        )
+        assertEquals(
+            MeasurementMutationResult.Success,
+            repository.updateComment("noted", "   "),
+        )
+        assertNull(dao.values.getValue("noted").comment)
+    }
+
+    @Test
+    fun updateWithUnchangedValuesAndCommentOnlyChangesComment() = runBlocking {
+        val dao = FakeMeasurementDao()
+        val original = measurement(
+            id = "noted",
+            healthConnectStatus = SyncStatus.SYNCED,
+        ).copy(comment = "existing")
+        dao.values[original.id] = original
+        val scheduler = FakeSyncScheduler()
+        val repository = repository(dao, scheduler)
+
+        assertEquals(
+            MeasurementMutationResult.Success,
+            repository.update(original.id, original.values, " existing "),
+        )
+        assertEquals(
+            MeasurementMutationResult.Success,
+            repository.update(original.id, original.values, "  after   jog "),
+        )
+
+        assertEquals(
+            original.copy(comment = "after jog"),
+            dao.values.getValue(original.id),
+        )
+        assertTrue(scheduler.cancelled.isEmpty())
+        assertTrue(scheduler.enqueued.isEmpty())
+    }
+
+    @Test
+    fun updateWithChangedValuesKeepsNewCommentAndMarksEdited() = runBlocking {
+        val dao = FakeMeasurementDao()
+        val original = measurement(id = "noted", healthConnectStatus = SyncStatus.FAILED)
+        dao.values[original.id] = original
+        val scheduler = FakeSyncScheduler()
+        val repository = repository(dao, scheduler)
+
+        assertEquals(
+            MeasurementMutationResult.Success,
+            repository.update(original.id, editedValues(), "  after jog  "),
+        )
+
+        val updated = dao.values.getValue(original.id)
+        assertEquals("after jog", updated.comment)
+        assertEquals(SyncStatus.LOCAL_ONLY.name, updated.healthConnectStatus)
+        assertEquals(ExternalSyncPolicy.USER_LOCAL.name, updated.externalSyncPolicy)
+        assertEquals(editedValues(), updated.values)
+        assertEquals(listOf(original.id), scheduler.cancelled)
+        assertTrue(scheduler.enqueued.isEmpty())
+    }
+
+    @Test
+    fun updateWeightOnlyWithNewCommentOnlyDoesNotMarkEdited() = runBlocking {
+        val dao = FakeMeasurementDao()
+        val original = measurement(
+            id = "weight-only",
+            healthConnectStatus = SyncStatus.SYNCED,
+        ).copy(measurementType = MeasurementType.WEIGHT_ONLY)
+        dao.values[original.id] = original
+        val scheduler = FakeSyncScheduler()
+        val repository = repository(dao, scheduler)
+
+        assertEquals(
+            MeasurementMutationResult.Success,
+            repository.updateWeightOnly(original.id, original.weightKg, "  note  "),
+        )
+
+        assertEquals(
+            original.copy(comment = "note"),
+            dao.values.getValue(original.id),
+        )
+        assertTrue(scheduler.cancelled.isEmpty())
+        assertTrue(scheduler.enqueued.isEmpty())
+    }
+
+    @Test
+    fun updateWeightOnlyWithChangedWeightKeepsNewCommentAndMarksEdited() = runBlocking {
+        val dao = FakeMeasurementDao()
+        val original = measurement(
+            id = "weight-only",
+            healthConnectStatus = SyncStatus.SYNCED,
+        ).copy(measurementType = MeasurementType.WEIGHT_ONLY)
+        dao.values[original.id] = original
+        val scheduler = FakeSyncScheduler()
+        val repository = repository(dao, scheduler)
+
+        assertEquals(
+            MeasurementMutationResult.Success,
+            repository.updateWeightOnly(original.id, 69.25, "  note  "),
+        )
+
+        val updated = dao.values.getValue(original.id)
+        assertEquals(69.25, updated.weightKg, 0.0)
+        assertEquals("note", updated.comment)
+        assertEquals(SyncStatus.LOCAL_ONLY.name, updated.healthConnectStatus)
+        assertEquals(ExternalSyncPolicy.USER_LOCAL.name, updated.externalSyncPolicy)
+        assertEquals(listOf(original.id), scheduler.cancelled)
+        assertTrue(scheduler.enqueued.isEmpty())
+    }
+
+    @Test
     fun invalidValuesAreRejectedWithoutChangingOrCancelling() = runBlocking {
         val original = measurement(id = "edited")
         val invalidValues = listOf(
@@ -828,6 +974,12 @@ private class FakeMeasurementDao(
             healthConnectError = null,
             externalSyncPolicy = ExternalSyncPolicy.USER_LOCAL.name,
         )
+        return 1
+    }
+
+    override suspend fun updateComment(id: String, comment: String?): Int {
+        val value = values[id] ?: return 0
+        values[id] = value.copy(comment = comment)
         return 1
     }
 

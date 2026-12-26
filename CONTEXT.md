@@ -14,6 +14,10 @@ _Avoid_: Manually edited
 **Manually edited (Изменено вручную)**:
 A later change to a saved measurement. It does not change how the original record was created.
 
+**Measurement comment (Комментарий к взвешиванию)**:
+A user-authored text note attached to a single measurement. It is local metadata, is never synchronized with Health Connect, and is not a change to the measured value.
+_Avoid_: Measurement edit, description
+
 **Measurement date and time**:
 When the recorded weight applies, which may precede the time the record was saved.
 

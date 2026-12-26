@@ -463,6 +463,7 @@ class RoomMeasurementPersistence(
             healthConnectSyncedCalculatedValues = candidate.healthConnectSyncedCalculatedValues,
             ratingHeightCm = candidate.ratingHeightCm,
             ratingHeightOrigin = candidate.ratingHeightOrigin,
+            comment = candidate.comment,
         )
         check(measurementDao.update(upgraded) == 1) {
             "Finalized measurement disappeared during enrichment"
