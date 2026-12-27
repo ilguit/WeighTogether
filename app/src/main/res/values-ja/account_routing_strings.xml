@@ -16,6 +16,9 @@
     <string name="manual_weight_future_time">未来の日時は指定できません</string>
     <string name="manual_weight_check_fields">体重、日付、時刻を確認してください</string>
     <string name="manual_weight_save_failed">体重を保存できませんでした。もう一度お試しください</string>
+    <string name="manual_weight_comment">コメント（任意）</string>
+    <string name="manual_weight_comment_counter">%1$d/%2$d</string>
+    <string name="manual_weight_comment_too_long">コメントが200文字を超えています</string>
     <string name="action_select">選択</string>
     <string name="account_selector_label">プロフィール</string>
     <string name="account_selector_cd">データの保存先プロフィールを選択</string>

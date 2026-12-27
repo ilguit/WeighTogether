@@ -16,6 +16,9 @@
     <string name="manual_weight_future_time">Дата и время не могут быть в будущем</string>
     <string name="manual_weight_check_fields">Проверьте вес, дату и время</string>
     <string name="manual_weight_save_failed">Не удалось сохранить вес. Попробуйте ещё раз</string>
+    <string name="manual_weight_comment">Комментарий (необязательно)</string>
+    <string name="manual_weight_comment_counter">%1$d/%2$d</string>
+    <string name="manual_weight_comment_too_long">Комментарий длиннее 200 символов</string>
     <string name="action_select">Выбрать</string>
     <string name="account_selector_label">Профиль</string>
     <string name="account_selector_cd">Выбор профиля для данных</string>

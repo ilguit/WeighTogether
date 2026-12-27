@@ -17,6 +17,9 @@
     <string name="manual_weight_future_time">Datum und Uhrzeit dürfen nicht in der Zukunft liegen</string>
     <string name="manual_weight_check_fields">Überprüfen Sie Gewicht, Datum und Uhrzeit</string>
     <string name="manual_weight_save_failed">Gewicht konnte nicht gespeichert werden. Versuchen Sie es erneut</string>
+    <string name="manual_weight_comment">Kommentar (optional)</string>
+    <string name="manual_weight_comment_counter">%1$d/%2$d</string>
+    <string name="manual_weight_comment_too_long">Kommentar länger als 200 Zeichen</string>
     <string name="action_select">Auswählen</string>
     <string name="account_selector_label">Profil</string>
     <string name="account_selector_cd">Wählen Sie ein Profil für die Daten</string>
