@@ -5,6 +5,7 @@ import com.palixander.weightogether.data.RatingHeightOrigin
 import com.palixander.weightogether.data.SyncStatus
 import com.palixander.weightogether.data.WeighingReminderOwnerType
 import com.palixander.weightogether.domain.ExternalSyncPolicy
+import com.palixander.weightogether.domain.MEASUREMENT_COMMENT_MAX_LENGTH
 import com.palixander.weightogether.domain.PetSpecies
 import com.palixander.weightogether.domain.PetSex
 import com.palixander.weightogether.domain.reference.DogAdultWeightCategory
@@ -38,6 +39,7 @@ class BackupJsonCodecTest {
         )
             .replace("\"schemaVersion\":$BACKUP_SCHEMA_VERSION", "\"schemaVersion\":7")
             .replace(Regex(",\"alarmSoundUri\":(?:null|\"[^\"]*\")"), "")
+            .replace(Regex(",\"comment\":(?:null|\"[^\"]*\")"), "")
 
         val decoded = codec.decode(legacy)
 
@@ -101,6 +103,79 @@ class BackupJsonCodecTest {
         }
     }
 
+
+    @Test
+    fun measurementCommentRoundTripsInV10AndIsNullable() {
+        val commented = document().copy(
+            measurements = listOf(document().measurements.single().copy(comment = "Утреннее взвешивание")),
+        )
+
+        val encoded = codec.encode(commented)
+        val measurementJson = JsonParser.parseString(encoded).asJsonObject
+            .getAsJsonArray("measurements").single().asJsonObject
+
+        assertTrue(measurementJson.has("comment"))
+        assertEquals("Утреннее взвешивание", measurementJson.get("comment").asString)
+        assertEquals(commented, codec.decode(encoded))
+
+        val withoutComment = document().copy(measurements = listOf(document().measurements.single().copy(comment = null)))
+        assertTrue(
+            JsonParser.parseString(codec.encode(withoutComment)).asJsonObject
+                .getAsJsonArray("measurements").single().asJsonObject.get("comment").isJsonNull,
+        )
+        assertEquals(withoutComment, codec.decode(codec.encode(withoutComment)))
+    }
+
+    @Test
+    fun legacyVersionsRejectAndOmitComment() {
+        for (version in 1..BACKUP_SCHEMA_VERSION_V9) {
+            val legacy = document().copy(schemaVersion = version)
+            val encoded = codec.encode(legacy)
+            val root = JsonParser.parseString(encoded).asJsonObject
+            val measurement = root.getAsJsonArray("measurements").single().asJsonObject
+
+            assertTrue(!measurement.has("comment"))
+            assertEquals(null, codec.decode(encoded).measurements.single().comment)
+
+            measurement.addProperty("comment", "note")
+            assertThrows(BackupException.Invalid::class.java) {
+                codec.decode(root.toString())
+            }
+        }
+        assertThrows(BackupException.Invalid::class.java) {
+            codec.encode(
+                document().copy(
+                    schemaVersion = BACKUP_SCHEMA_VERSION_V9,
+                    measurements = listOf(document().measurements.single().copy(comment = "note")),
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun measurementCommentShapeAndLengthAreValidated() {
+        val base = document().copy(
+            measurements = listOf(document().measurements.single().copy(comment = "x".repeat(MEASUREMENT_COMMENT_MAX_LENGTH))),
+        )
+        assertEquals(base, codec.decode(codec.encode(base)))
+
+        val overlong = "x".repeat(MEASUREMENT_COMMENT_MAX_LENGTH + 1)
+        assertThrows(BackupException.Invalid::class.java) {
+            codec.encode(
+                document().copy(measurements = listOf(document().measurements.single().copy(comment = overlong))),
+            )
+        }
+        val encoded = codec.encode(document())
+        assertThrows(BackupException.Invalid::class.java) {
+            codec.decode(encoded.replace("\"comment\":null", "\"comment\":\"$overlong\""))
+        }
+        assertThrows(BackupException.Invalid::class.java) {
+            codec.decode(encoded.replace("\"comment\":null", "\"comment\":123"))
+        }
+        assertThrows(BackupException.Invalid::class.java) {
+            codec.decode(encoded.replace(",\"comment\":null", ""))
+        }
+    }
 
     @Test
     fun v6PreservesManualOriginStandalonePetWeightAndEditedFlag() {
@@ -406,6 +481,7 @@ class BackupJsonCodecTest {
         root.remove("reminderSchedules")
         root.getAsJsonArray("measurements").forEach { element ->
             element.asJsonObject.apply {
+                if (version < BACKUP_SCHEMA_VERSION_V10) remove("comment")
                 if (version < 5) remove("origin")
                 if (version < 3) {
                     remove("ratingHeightCm")

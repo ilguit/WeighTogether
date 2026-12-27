@@ -841,4 +841,5 @@ private fun BackupMeasurementV1.toEntity(
     ratingHeightCm = ratingHeightCm,
     ratingHeightOrigin = ratingHeightOrigin,
     origin = origin,
+    comment = comment,
 )

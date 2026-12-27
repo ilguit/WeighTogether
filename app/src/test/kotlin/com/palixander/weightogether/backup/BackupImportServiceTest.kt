@@ -1445,6 +1445,41 @@ class BackupImportServiceTest {
     }
 
     @Test
+    fun `v10 import preserves measurement comment and v9 imports without one`() {
+        val commented = document().copy(
+            measurements = listOf(document().measurements.single().copy(comment = "После тренировки")),
+        )
+        val imported = service.preview(
+            commented,
+            emptySnapshot(),
+            emptySettings,
+            BackupImportMode.REPLACE,
+        ).result.measurements.single()
+        assertEquals("После тренировки", imported.comment)
+
+        val legacy = BackupJsonCodec().decode(
+            BackupJsonCodec().encode(document().copy(schemaVersion = BACKUP_SCHEMA_VERSION_V9)),
+        )
+        val importedLegacy = service.preview(
+            legacy,
+            emptySnapshot(),
+            emptySettings,
+            BackupImportMode.REPLACE,
+        ).result.measurements.single()
+        assertEquals(null, importedLegacy.comment)
+    }
+
+    @Test
+    fun `invalid measurement comment is rejected before import`() {
+        val document = document().copy(
+            measurements = listOf(document().measurements.single().copy(comment = "x".repeat(201))),
+        )
+        assertThrows(BackupException.Invalid::class.java) {
+            service.preview(document, emptySnapshot(), emptySettings, BackupImportMode.REPLACE)
+        }
+    }
+
+    @Test
     fun `v6 import preserves captured measurement context exactly`() {
         val source = document().copy(
             measurements = listOf(

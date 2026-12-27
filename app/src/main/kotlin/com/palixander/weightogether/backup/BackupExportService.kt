@@ -191,4 +191,5 @@ private fun MeasurementEntity.toBackup() = BackupMeasurementV1(
     ratingHeightCm = ratingHeightCm,
     ratingHeightOrigin = ratingHeightOrigin,
     origin = origin,
+    comment = comment,
 )
