@@ -248,6 +248,7 @@ data class MeasurementUiItem(
     val referenceAge: Int? = null,
     val hasRestoredRatingHeight: Boolean = false,
     val origin: MeasurementOrigin = MeasurementOrigin.LEGACY,
+    val comment: String? = null,
 ) {
     init {
         require(presentationKey.isNotBlank()) { "Presentation key must not be blank" }
@@ -448,6 +449,7 @@ data class MeasurementEditorState(
     val measuredAtEpochSecond: Long,
     val draft: MeasurementEditorDraft,
     val type: MeasurementUiType = MeasurementUiType.FULL,
+    val comment: String? = null,
     val sections: List<MeasurementEditorSection> = when (type) {
         MeasurementUiType.FULL -> measurementEditorSections
         MeasurementUiType.WEIGHT_ONLY -> weightOnlyEditorSections
@@ -480,6 +482,19 @@ data class PendingClearConfirmation(
 val MeasurementDeleteConfirmation.measuredAt: Instant
     get() = Instant.ofEpochSecond(measuredAtEpochSecond)
 
+/**
+ * Editing state for the optional comment of the latest finalized measurement on the summary.
+ * The UI (step 5) drives isAdding/isEditing/isSaving; defaults reflect the stored latest comment.
+ */
+data class SummaryCommentState(
+    val targetMeasurementId: String? = null,
+    val currentComment: String? = null,
+    val draft: String = "",
+    val isAdding: Boolean = false,
+    val isEditing: Boolean = false,
+    val isSaving: Boolean = false,
+)
+
 data class MeasurementsUiState(
     val scrollToMeasurementId: String? = null,
     val destination: MeasurementsDestination = MeasurementsDestination.SUMMARY,
@@ -492,6 +507,7 @@ data class MeasurementsUiState(
     val deleteConfirmation: MeasurementDeleteConfirmation? = null,
     val pendingClearConfirmation: PendingClearConfirmation? = null,
     val homeKgChart: HomeKgChartUiState? = null,
+    val summaryCommentState: SummaryCommentState? = null,
     val accountSelector: AccountSelectorUiState = AccountSelectorUiState(
         accounts = emptyList(),
         selectedAccountId = null,
@@ -539,6 +555,8 @@ data class MeasurementsCallbacks(
     val onPendingClearConfirmed: () -> Unit = {},
     val onPendingClearDismissed: () -> Unit = {},
     val onHomeKgChartSeriesToggled: (seriesKey: String) -> Unit = {},
+    val onSummaryCommentSaveRequested: (String?) -> Unit = {},
+    val onEditorCommentChanged: (measurementId: String, comment: String?) -> Unit = {},
 ) {
     companion object {
         val None = MeasurementsCallbacks(
@@ -562,6 +580,8 @@ data class MeasurementsCallbacks(
             onPendingClearConfirmed = {},
             onPendingClearDismissed = {},
             onHomeKgChartSeriesToggled = {},
+            onSummaryCommentSaveRequested = {},
+            onEditorCommentChanged = { _, _ -> },
         )
     }
 }

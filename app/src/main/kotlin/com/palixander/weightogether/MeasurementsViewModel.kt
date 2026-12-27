@@ -24,6 +24,7 @@ import com.palixander.weightogether.measurements.PendingMeasurementUiItem
 import com.palixander.weightogether.measurements.PendingClearConfirmation
 import com.palixander.weightogether.measurements.MeasurementsUiEvent
 import com.palixander.weightogether.measurements.MeasurementsUiState
+import com.palixander.weightogether.measurements.SummaryCommentState
 import com.palixander.weightogether.measurements.buildMeasurementSummary
 import com.palixander.weightogether.measurements.buildHomeKgChartUiState
 import com.palixander.weightogether.measurements.currentLocalDates
@@ -35,6 +36,8 @@ import com.palixander.weightogether.measurements.toggleHomeKgChartSeriesKey
 import com.palixander.weightogether.domain.AccountId
 import com.palixander.weightogether.domain.PendingMeasurementId
 import com.palixander.weightogether.domain.PendingMeasurementReadinessSnapshot
+import com.palixander.weightogether.domain.isValidMeasurementComment
+import com.palixander.weightogether.domain.normalizeMeasurementComment
 import com.palixander.weightogether.domain.withPendingMeasurementReadiness
 import com.palixander.weightogether.core.ReferenceClassifier
 import com.palixander.weightogether.core.ReferenceContext
@@ -243,6 +246,14 @@ class MeasurementsViewModel(application: Application) : AndroidViewModel(applica
             deleteConfirmation = deletion,
             pendingClearConfirmation = currentInteraction.pendingClearConfirmation,
             homeKgChart = current.homeKgChart,
+            summaryCommentState = current.summary?.let { summary ->
+                val latest = summary.latest
+                SummaryCommentState(
+                    targetMeasurementId = latest.finalMeasurementId,
+                    currentComment = latest.comment,
+                    draft = latest.comment.orEmpty(),
+                )
+            },
             accountSelector = current.accountSelection.selector,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), MeasurementsUiState())
@@ -272,6 +283,8 @@ class MeasurementsViewModel(application: Application) : AndroidViewModel(applica
         onRetryRequested = ::retry,
         onAccountSelected = ::selectAccount,
         onHomeKgChartSeriesToggled = ::toggleHomeKgChartSeries,
+        onEditorCommentChanged = ::updateEditorComment,
+        onSummaryCommentSaveRequested = ::saveComment,
     )
 
     private fun toggleHomeKgChartSeries(seriesKey: String) {
@@ -361,6 +374,7 @@ class MeasurementsViewModel(application: Application) : AndroidViewModel(applica
                 MeasurementEditorDraft.from(value.toUiValues())
             },
             type = value.measurementType.toUiType(),
+            comment = value.comment,
         )
         interaction.value = current.copy(
             navigation = current.navigation.showEditor(origin),
@@ -379,21 +393,41 @@ class MeasurementsViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
+    private fun updateEditorComment(measurementId: String, comment: String?) {
+        if (!isValidMeasurementComment(comment)) return
+        val normalized = normalizeMeasurementComment(comment)
+        val current = currentInteraction()
+        if (current.editor?.measurementId != measurementId) return
+        interaction.update { state ->
+            state.copy(
+                editor = state.editor?.takeIf { it.measurementId == measurementId }?.copy(comment = normalized),
+            )
+        }
+    }
+
     private fun saveEditor(id: String, values: MeasurementUiValues) {
         val owner = currentInteraction()
         val current = owner.editor ?: return
         if (current.measurementId != id || current.isSaving) return
         val operation = operation(owner.selection, id)
+        val comment = normalizeMeasurementComment(current.comment)
+        val valuesChanged = !current.matchesEditorValues(values)
+        val storedComment = measurements.value.load.valuesOrEmpty().finalized
+            .firstOrNull { it.id == id }?.comment
+        val commentChanged = comment != storedComment
         interaction.value = owner.copy(
             editor = current.copy(isSaving = true),
             saveOperation = operation,
         )
         viewModelScope.launch {
-            val result = if (current.isWeightOnly) {
-                repository.updateWeightOnly(id, values.weightKg)
-            } else {
-                values.toDataValues()?.let { repository.update(id, it) }
-                    ?: MeasurementMutationResult.Invalid
+            val result = when {
+                !valuesChanged && commentChanged -> repository.updateComment(id, comment)
+                else if (current.isWeightOnly) {
+                    repository.updateWeightOnly(id, values.weightKg, comment)
+                } else {
+                    values.toDataValues()?.let { repository.update(id, it, comment) }
+                        ?: MeasurementMutationResult.Invalid
+                }
             }
             val message = when (result) {
                 MeasurementMutationResult.Success -> R.string.message_measurement_updated_locally
@@ -406,6 +440,20 @@ class MeasurementsViewModel(application: Application) : AndroidViewModel(applica
             ) {
                 showMessage(message)
             }
+        }
+    }
+
+    private fun saveComment(comment: String?) {
+        val latest = uiState.value.summary?.latest ?: return
+        val id = latest.finalMeasurementId ?: return
+        viewModelScope.launch {
+            val result = repository.updateComment(id, comment)
+            val message = when (result) {
+                MeasurementMutationResult.Success -> R.string.message_measurement_updated_locally
+                MeasurementMutationResult.NotFound -> R.string.message_measurement_already_deleted
+                MeasurementMutationResult.Invalid -> R.string.error_check_entered_values
+            }
+            showMessage(message)
         }
     }
 
@@ -614,6 +662,7 @@ internal fun MeasurementEntity.toMeasurementUiItem(
         ),
         isManuallyEdited = isManuallyEdited,
         origin = origin,
+        comment = entity.comment,
         hasProfileSyncMismatch = hasProfileSyncMismatch,
         isOperationInProgress = isOperationInProgress,
     ).withReferencePresentation(
@@ -719,6 +768,18 @@ private fun MeasurementUiValues.toDataValues(): MeasurementValues? = Measurement
 private fun MeasurementType.toUiType(): MeasurementUiType = when (this) {
     MeasurementType.FULL -> MeasurementUiType.FULL
     MeasurementType.WEIGHT_ONLY -> MeasurementUiType.WEIGHT_ONLY
+}
+
+/**
+ * True when the submitted values are identical to the values held by the editor draft, so a save
+ * that only changes the comment can be routed to the comment-only repository update.
+ */
+private fun MeasurementEditorState.matchesEditorValues(values: MeasurementUiValues): Boolean {
+    if (isWeightOnly) {
+        val currentWeight = draft[MeasurementField.WEIGHT_KG].trim().toDoubleOrNull()
+        return currentWeight != null && values.weightKg == currentWeight
+    }
+    return draft.parsedValuesOrNull() == values
 }
 
 internal data class MeasurementAccountSelection(

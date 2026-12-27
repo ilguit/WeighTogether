@@ -4,6 +4,8 @@ import com.palixander.weightogether.R
 import com.palixander.weightogether.domain.ManualWeightOwner
 import com.palixander.weightogether.domain.ManualWeightRequest
 import com.palixander.weightogether.domain.ManualWeightResult
+import com.palixander.weightogether.domain.isValidMeasurementComment
+import com.palixander.weightogether.domain.normalizeMeasurementComment
 import com.palixander.weightogether.domain.parseManualWeight
 import com.palixander.weightogether.ui.text.UiText
 import com.palixander.weightogether.ui.text.uiText
@@ -26,18 +28,20 @@ data class ManualWeightDraft(
     val date: LocalDate,
     val time: LocalTime,
     val weight: String = "",
+    val comment: String = "",
     val ownerAvailable: Boolean = true,
     val saving: Boolean = false,
     val duplicate: Boolean = false,
     val error: UiText? = null,
     val dateError: UiText? = null,
+    val commentError: UiText? = null,
 ) {
     val weightError: UiText?
         get() = if (weight.isNotEmpty() && parseManualWeight(weight) == null) {
             uiText(R.string.manual_weight_invalid_weight)
         } else null
     val canSave: Boolean
-        get() = ownerAvailable && !saving && parseManualWeight(weight) != null && dateError == null
+        get() = ownerAvailable && !saving && parseManualWeight(weight) != null && dateError == null && isValidMeasurementComment(comment)
 }
 
 /** In-memory owner retained by a ViewModel; each opening is a distinct idempotent operation. */
@@ -62,6 +66,7 @@ class ManualWeightStateOwner(
     fun changeWeight(value: String) = change { copy(weight = value) }
     fun changeDate(value: LocalDate) = change { copy(date = value) }
     fun changeTime(value: LocalTime) = change { copy(time = value.truncatedTo(ChronoUnit.MINUTES)) }
+    fun changeComment(value: String) = change { copy(comment = value) }
     fun dismissDuplicate() { mutableDraft.value = mutableDraft.value?.copy(duplicate = false) }
 
     fun setOwnerAvailable(available: Boolean) {
@@ -97,6 +102,7 @@ class ManualWeightStateOwner(
         val request = ManualWeightRequest(
             operation.requestId, operation.owner, requireNotNull(parseManualWeight(operation.weight)),
             operation.date.atTime(operation.time).atZone(zoneId).toInstant(),
+            normalizeMeasurementComment(operation.comment),
         )
         scope.launch {
             try {
