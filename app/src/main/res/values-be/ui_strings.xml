@@ -112,9 +112,9 @@
     <string name="message_measurement_retry_queued">Паўторная спроба пастаўлена ў чаргу</string>
     <string name="error_clear_measurements">Не ўдалося ачысціць вымярэнні. Паўтарыце спробу.</string>
     <string name="message_measurement_deleted_locally">Лакальнае вымярэнне выдалена</string>
-    <string name="measurement_comment_label">Каментарый (неабавязковы)</string>
-    <string name="measurement_comment_add">Дадаць каментарый</string>
-    <string name="measurement_comment_edit">Змяніць каментарый</string>
+    <string name="measurement_comment_label">Каментар (неабавядкова)</string>
+    <string name="measurement_comment_add">Дадаць каментар</string>
+    <string name="measurement_comment_edit">Змяншыць каментар</string>
     <string name="measurement_comment_counter">%1$d/%2$d</string>
-    <string name="measurement_comment_too_long">Каментарый даўжэйшы за 200 знакаў</string>
+    <string name="measurement_comment_too_long">Каментар даўжэйшы за 200 знакаў</string>
 </resources>
