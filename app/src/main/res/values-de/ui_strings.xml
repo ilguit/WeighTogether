@@ -106,4 +106,9 @@
     <string name="message_measurement_retry_queued">Wiederholen queued</string>
     <string name="error_clear_measurements">Konnte nicht löschen Messungen. Versuchen Sie es erneut.</string>
     <string name="message_measurement_deleted_locally">Lokale Messung gelöscht</string>
+    <string name="measurement_comment_label">Kommentar (optional)</string>
+    <string name="measurement_comment_add">Kommentar hinzufügen</string>
+    <string name="measurement_comment_edit">Kommentar bearbeiten</string>
+    <string name="measurement_comment_counter">%1$d/%2$d</string>
+    <string name="measurement_comment_too_long">Kommentar länger als 200 Zeichen</string>
 </resources>

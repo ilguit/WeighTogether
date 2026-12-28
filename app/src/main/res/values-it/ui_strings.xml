@@ -106,4 +106,9 @@
     <string name="message_measurement_retry_queued">Nuovo tentativo in coda</string>
     <string name="error_clear_measurements">Impossibile cancellare le misurazioni. Riprova.</string>
     <string name="message_measurement_deleted_locally">Misurazione locale eliminata</string>
+    <string name="measurement_comment_label">Commento (facoltativo)</string>
+    <string name="measurement_comment_add">Aggiungi commento</string>
+    <string name="measurement_comment_edit">Modifica commento</string>
+    <string name="measurement_comment_counter">%1$d/%2$d</string>
+    <string name="measurement_comment_too_long">Commento più lungo di 200 caratteri</string>
 </resources>
