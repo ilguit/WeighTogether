@@ -2,6 +2,7 @@ package com.palixander.weightogether.measurements
 
 import com.palixander.weightogether.ui.components.ManualOriginIndicator
 import com.palixander.weightogether.ui.components.HistoryMeasurementIndicators
+import com.palixander.weightogether.domain.MEASUREMENT_COMMENT_MAX_LENGTH
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
@@ -72,6 +73,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -594,6 +597,7 @@ private fun MeasurementSummaryScreen(
                             },
                             onReferenceInfoClick = onReferenceInfoClick,
                             helpFocusRequesters = helpFocusRequesters,
+                            onSummaryCommentSaveRequested = callbacks.onSummaryCommentSaveRequested,
                         )
                     }
                     state.homeKgChart?.let { homeKgChart ->
@@ -622,6 +626,8 @@ private fun MeasurementSummaryCard(
     onDeleteRequested: () -> Unit,
     onReferenceInfoClick: (MeasurementUiItem, ReferenceMetricPresentation) -> Unit,
     helpFocusRequesters: MutableMap<String, FocusRequester>,
+    summaryCommentState: SummaryCommentState? = null,
+    onSummaryCommentSaveRequested: (String?) -> Unit = {},
 ) {
     var menuExpanded by rememberSaveable(summary.latest.presentationKey) { mutableStateOf(false) }
     val summaryExpansionState = stringResource(
@@ -837,6 +843,13 @@ private fun MeasurementSummaryCard(
                 }
             }
         }
+
+        summaryCommentState?.takeIf { it.targetMeasurementId != null }?.let {
+            SummaryCommentSection(
+                state = it,
+                onSaveRequested = onSummaryCommentSaveRequested,
+            )
+        }
     }
 }
 
@@ -856,6 +869,106 @@ private fun MetricDetailsGrid(
                     repeat(columnCount - rowMetrics.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SummaryCommentSection(
+    state: SummaryCommentState,
+    onSaveRequested: (String?) -> Unit,
+) {
+    var isAdding by remember(state.targetMeasurementId) { mutableStateOf(false) }
+    var isEditing by remember(state.targetMeasurementId) { mutableStateOf(false) }
+    var draft by remember(state.targetMeasurementId, state.currentComment) {
+        mutableStateOf(state.draft)
+    }
+    val isCommentTooLong = draft.length > MEASUREMENT_COMMENT_MAX_LENGTH
+
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        if (isAdding || isEditing) {
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { draft = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("summary-comment-input"),
+                label = { Text(stringResource(R.string.measurement_comment_label)) },
+                supportingText = {
+                    if (isCommentTooLong) {
+                        Text(
+                            text = stringResource(R.string.measurement_comment_too_long),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    Text(
+                        text = stringResource(
+                            R.string.measurement_comment_counter,
+                            draft.length,
+                            MEASUREMENT_COMMENT_MAX_LENGTH,
+                        ),
+                    )
+                },
+                isError = isCommentTooLong,
+                enabled = !state.isSaving,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                TextButton(
+                    onClick = {
+                        onSaveRequested(draft.takeIf { it.isNotBlank() })
+                        isAdding = false
+                        isEditing = false
+                    },
+                    enabled = !state.isSaving && !isCommentTooLong,
+                    modifier = Modifier
+                        .heightIn(min = ScaleSyncDimensions.TouchTarget)
+                        .testTag("summary-comment-save"),
+                ) { Text(stringResource(R.string.action_save)) }
+                TextButton(
+                    onClick = {
+                        isAdding = false
+                        isEditing = false
+                        draft = state.currentComment.orEmpty()
+                    },
+                    modifier = Modifier
+                        .heightIn(min = ScaleSyncDimensions.TouchTarget)
+                        .testTag("summary-comment-cancel"),
+                ) { Text(stringResource(R.string.action_cancel)) }
+            }
+        } else if (state.currentComment == null) {
+            TextButton(
+                onClick = {
+                    isAdding = true
+                    draft = ""
+                },
+                modifier = Modifier
+                    .heightIn(min = ScaleSyncDimensions.TouchTarget)
+                    .testTag("summary-comment-add"),
+            ) { Text(stringResource(R.string.measurement_comment_add)) }
+        } else {
+            Text(
+                text = state.currentComment.orEmpty(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 2.dp)
+                    .testTag("summary-comment-text"),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            TextButton(
+                onClick = {
+                    isEditing = true
+                    draft = state.currentComment.orEmpty()
+                },
+                modifier = Modifier
+                    .heightIn(min = ScaleSyncDimensions.TouchTarget)
+                    .testTag("summary-comment-edit"),
+            ) { Text(stringResource(R.string.measurement_comment_edit)) }
         }
     }
 }
@@ -1223,6 +1336,15 @@ internal fun MeasurementHistoryCard(
                                     softWrap = true,
                                 )
                                 HistoryMeasurementIndicators(item.origin, item.isManuallyEdited, "history-${item.id}")
+                                item.comment?.let { comment ->
+                                    Text(
+                                        text = comment,
+                                        modifier = Modifier.weight(1f).testTag("history-comment-${item.id}"),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.End,
+                                    )
+                                }
                             }
                         }
                         if (item.isWeightOnly) {
@@ -1308,6 +1430,13 @@ internal fun MeasurementHistoryCard(
                                 MeasurementMetricPresentation(field, item.values[field])
                             },
                             modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                    item.comment?.let { fullComment ->
+                        Text(
+                            text = fullComment,
+                            modifier = Modifier.testTag("history-comment-full-${item.id}"),
+                            style = MaterialTheme.typography.bodyMedium,
                         )
                     }
                     if (item.hasProfileSyncMismatch) {
@@ -1604,6 +1733,32 @@ private fun MeasurementEditorScreen(
                     section = section,
                     editor = editor,
                     onFieldChanged = callbacks.onEditorFieldChanged,
+                )
+            }
+            item {
+                val commentValue = editor.comment.orEmpty()
+                OutlinedTextField(
+                    value = commentValue,
+                    onValueChange = { callbacks.onEditorCommentChanged(editor.measurementId, it) },
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    label = { Text(stringResource(R.string.measurement_comment_label)) },
+                    supportingText = {
+                        Text(
+                            text = stringResource(
+                                R.string.measurement_comment_counter,
+                                commentValue.length,
+                                MEASUREMENT_COMMENT_MAX_LENGTH,
+                            ),
+                        )
+                        if (commentValue.length > MEASUREMENT_COMMENT_MAX_LENGTH) {
+                            Text(
+                                text = stringResource(R.string.measurement_comment_too_long),
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    },
+                    isError = commentValue.length > MEASUREMENT_COMMENT_MAX_LENGTH,
+                    enabled = !editor.isSaving,
                 )
             }
             item { Spacer(Modifier.height(12.dp)) }
