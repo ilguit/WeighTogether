@@ -16,7 +16,7 @@
     <string name="manual_weight_future_time">Дата і час не могуць быць у будучыні</string>
     <string name="manual_weight_check_fields">Праверце вагу, дату і час</string>
     <string name="manual_weight_save_failed">Не ўдалося захаваць вагу. Паўтарыце спробу</string>
-    <string name="manual_weight_comment">Каментар (неабавязкова)</string>
+    <string name="manual_weight_comment">Каментар (неабавядкова)</string>
     <string name="manual_weight_comment_counter">%1$d/%2$d</string>
     <string name="manual_weight_comment_too_long">Каментар даўжэйшы за 200 знакаў</string>
     <string name="action_select">Выбраць</string>
