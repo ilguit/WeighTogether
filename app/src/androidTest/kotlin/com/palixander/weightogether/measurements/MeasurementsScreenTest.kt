@@ -1196,6 +1196,119 @@ class MeasurementsScreenTest {
             .assertCountEquals(32)
     }
 
+    @Test
+    fun summaryCommentSectionShowsAddThenInputWithSaveAndCancel() {
+        val item = sampleItem("latest", "2026-08-15T12:42:00Z", 70.0, syncedSync())
+        var state by mutableStateOf(
+            MeasurementsUiState(
+                isLoading = false,
+                measurements = listOf(item),
+                summary = buildMeasurementSummary(listOf(item)),
+                summaryCommentState = SummaryCommentState(
+                    targetMeasurementId = "latest",
+                    currentComment = null,
+                    draft = "",
+                ),
+            )
+        )
+        composeRule.setContent { ScaleSyncTheme { MeasurementsScreen(state, MeasurementsCallbacks.None) } }
+        composeRule.onNodeWithTag("summary-comment-add").assertIsDisplayed()
+        composeRule.onNodeWithTag("summary-comment-text").assertDoesNotExist()
+        composeRule.onNodeWithTag("summary-comment-input").assertDoesNotExist()
+        composeRule.onNodeWithTag("summary-comment-save").assertDoesNotExist()
+        composeRule.onNodeWithTag("summary-comment-cancel").assertDoesNotExist()
+        composeRule.onNodeWithTag("summary-comment-add").performClick()
+        composeRule.onNodeWithTag("summary-comment-input").assertIsDisplayed()
+        composeRule.onNodeWithTag("summary-comment-save").assertIsDisplayed()
+        composeRule.onNodeWithTag("summary-comment-cancel").assertIsDisplayed()
+    }
+
+    @Test
+    fun summaryCommentSectionShowsExistingCommentWithEdit() {
+        val item = sampleItem("latest", "2026-08-15T12:42:00Z", 70.0, syncedSync())
+        var state by mutableStateOf(
+            MeasurementsUiState(
+                isLoading = false,
+                measurements = listOf(item),
+                summary = buildMeasurementSummary(listOf(item)),
+                summaryCommentState = SummaryCommentState(
+                    targetMeasurementId = "latest",
+                    currentComment = "Existing comment",
+                    draft = "Existing comment",
+                ),
+            )
+        )
+        composeRule.setContent { ScaleSyncTheme { MeasurementsScreen(state, MeasurementsCallbacks.None) } }
+        composeRule.onNodeWithTag("summary-comment-text").assertIsDisplayed()
+        composeRule.onNodeWithTag("summary-comment-edit").assertIsDisplayed()
+        composeRule.onNodeWithTag("summary-comment-add").assertDoesNotExist()
+        composeRule.onNodeWithTag("summary-comment-input").assertDoesNotExist()
+        composeRule.onNodeWithTag("summary-comment-save").assertDoesNotExist()
+        composeRule.onNodeWithTag("summary-comment-cancel").assertDoesNotExist()
+        composeRule.onNodeWithTag("summary-comment-edit").performClick()
+        composeRule.onNodeWithTag("summary-comment-input").assertIsDisplayed()
+        composeRule.onNodeWithTag("summary-comment-save").assertIsDisplayed()
+        composeRule.onNodeWithTag("summary-comment-cancel").assertIsDisplayed()
+    }
+
+    @Test
+    fun summaryCommentEditThenSaveRequestsCurrentComment() {
+        val item = sampleItem("latest", "2026-08-15T12:42:00Z", 70.0, syncedSync())
+        var state by mutableStateOf(
+            MeasurementsUiState(
+                isLoading = false,
+                measurements = listOf(item),
+                summary = buildMeasurementSummary(listOf(item)),
+                summaryCommentState = SummaryCommentState(
+                    targetMeasurementId = "latest",
+                    currentComment = "Existing comment",
+                    draft = "Existing comment",
+                ),
+            )
+        )
+        var saved: String? = null
+        val callbacks = MeasurementsCallbacks.None.copy(onSummaryCommentSaveRequested = { saved = it })
+        composeRule.setContent { ScaleSyncTheme { MeasurementsScreen(state, callbacks) } }
+        composeRule.onNodeWithTag("summary-comment-edit").performClick()
+        composeRule.onNodeWithTag("summary-comment-save").performClick()
+        composeRule.runOnIdle { assertEquals("Existing comment", saved) }
+    }
+
+    @Test
+    fun historyCommentIsCollapsedToOneLineAndExpandsToFullText() {
+        val item = sampleItem("commented", "2026-08-15T12:42:00Z", 70.0, syncedSync())
+            .copy(comment = "First line Second line")
+        var state by mutableStateOf(
+            MeasurementsUiState(
+                isLoading = false,
+                measurements = listOf(item),
+                summary = buildMeasurementSummary(listOf(item)),
+            )
+        )
+        composeRule.setContent { ScaleSyncTheme { MeasurementsScreen(state, MeasurementsCallbacks.None) } }
+        composeRule.runOnIdle { state = state.copy(destination = MeasurementsDestination.HISTORY) }
+        composeRule.onNodeWithTag("history-comment-commented").assertIsDisplayed()
+        composeRule.onNodeWithTag("history-comment-full-commented").assertDoesNotExist()
+        composeRule.onNodeWithTag("history-toggle-commented").performClick()
+        composeRule.onNodeWithTag("history-comment-full-commented").assertIsDisplayed()
+        composeRule.onNodeWithTag("history-comment-commented").assertDoesNotExist()
+    }
+
+    @Test
+    fun historyWithoutCommentDoesNotShowCommentNode() {
+        val item = sampleItem("plain", "2026-08-15T12:42:00Z", 70.0, syncedSync())
+        var state by mutableStateOf(
+            MeasurementsUiState(
+                isLoading = false,
+                measurements = listOf(item),
+                summary = buildMeasurementSummary(listOf(item)),
+            )
+        )
+        composeRule.setContent { ScaleSyncTheme { MeasurementsScreen(state, MeasurementsCallbacks.None) } }
+        composeRule.runOnIdle { state = state.copy(destination = MeasurementsDestination.HISTORY) }
+        composeRule.onNodeWithTag("history-comment-plain").assertDoesNotExist()
+    }
+
     private fun callbacks(
         onPendingQueueRequested: () -> Unit = {},
         onEditRequested: (String, MeasurementEditorOrigin) -> Unit = { _, _ -> },
