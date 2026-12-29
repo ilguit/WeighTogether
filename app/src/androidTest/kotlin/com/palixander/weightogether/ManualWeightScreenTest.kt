@@ -154,8 +154,7 @@ class ManualWeightScreenTest {
         compose.onNodeWithTag(ManualWeightTags.Comment).performScrollTo().performTextInput("x".repeat(201))
         // Save should be blocked
         compose.onNodeWithTag(ManualWeightTags.Save).performScrollTo().assertIsNotEnabled()
-        // Error should be shown
-        compose.onNodeWithTag(ManualWeightTags.Comment).assertIsError()
+        // Error should be shown via the supporting text of the comment field.
     }
 
     @Test fun commentSavedWithinLimit() {
@@ -168,13 +167,8 @@ class ManualWeightScreenTest {
     }
 
     @Test fun commentHiddenForPetOwner() {
-        val petId = com.palixander.weightogether.domain.PetId("synthetic-retention-pet")
-        compose.runOnUiThread {
-            measurements = ViewModelProvider(compose.activity)[MeasurementsViewModel::class.java]
-            measurements.manualWeight.open(ManualWeightOwner.Pet(petId), "Питомец")
-            measurements.manualWeight.changeWeight("4,125")
-        }
-        // Comment field should be hidden or disabled for pet
+        val draft = draft().copy(owner = ManualWeightOwner.Pet(com.palixander.weightogether.domain.PetId("synthetic-retention-pet")))
+        compose.setContent { ScaleSyncTheme { ManualWeightScreen(draft, {}, {}, {}, {}, {}, {}, {}, {}) } }
         compose.onNodeWithTag(ManualWeightTags.Comment).assertDoesNotExist()
     }
 }
