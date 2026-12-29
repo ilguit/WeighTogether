@@ -597,6 +597,7 @@ private fun MeasurementSummaryScreen(
                             },
                             onReferenceInfoClick = onReferenceInfoClick,
                             helpFocusRequesters = helpFocusRequesters,
+                            summaryCommentState = state.summaryCommentState,
                             onSummaryCommentSaveRequested = callbacks.onSummaryCommentSaveRequested,
                         )
                     }
