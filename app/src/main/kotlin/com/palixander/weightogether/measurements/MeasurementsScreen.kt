@@ -781,6 +781,13 @@ private fun MeasurementSummaryCard(
                 style = MaterialTheme.typography.bodyMedium,
             )
 
+            summaryCommentState?.takeIf { it.targetMeasurementId != null }?.let {
+                SummaryCommentSection(
+                    state = it,
+                    onSaveRequested = onSummaryCommentSaveRequested,
+                )
+            }
+
             if (!expanded) {
                 if (referenceMetrics.isNotEmpty()) {
                     CompactReferenceGrid(
@@ -843,13 +850,6 @@ private fun MeasurementSummaryCard(
                     )
                 }
             }
-        }
-
-        summaryCommentState?.takeIf { it.targetMeasurementId != null }?.let {
-            SummaryCommentSection(
-                state = it,
-                onSaveRequested = onSummaryCommentSaveRequested,
-            )
         }
     }
 }
