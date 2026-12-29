@@ -886,7 +886,7 @@ private fun SummaryCommentSection(
     val isCommentTooLong = draft.length > MEASUREMENT_COMMENT_MAX_LENGTH
 
     Column(
-        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 2.dp).testTag("summary-comment"),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         if (isAdding || isEditing) {
@@ -1740,7 +1740,7 @@ private fun MeasurementEditorScreen(
                 OutlinedTextField(
                     value = commentValue,
                     onValueChange = { callbacks.onEditorCommentChanged(editor.measurementId, it) },
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("measurement-editor-comment"),
                     label = { Text(stringResource(R.string.measurement_comment_label)) },
                     supportingText = {
                         Text(
