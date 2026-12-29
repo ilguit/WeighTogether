@@ -179,6 +179,42 @@ class MeasurementsScreenTest {
     }
 
     @Test
+    fun collapsedSummaryWithCommentActionFitsWithinCompactHeight() {
+        val base = sampleState()
+        val latest = requireNotNull(base.summary).latest
+        val state = base.copy(
+            summaryCommentState = SummaryCommentState(
+                targetMeasurementId = latest.finalMeasurementId,
+                currentComment = null,
+                draft = "",
+            ),
+        )
+
+        composeRule.setContent {
+            ScaleSyncTheme {
+                Box(Modifier.width(400.dp)) {
+                    MeasurementsScreen(state = state, callbacks = MeasurementsCallbacks.None)
+                }
+            }
+        }
+
+        val summaryCard = composeRule.onNodeWithTag("measurement-summary").assertIsDisplayed()
+        val summaryBounds = summaryCard.getUnclippedBoundsInRoot()
+        val summaryHeight = summaryBounds.bottom - summaryBounds.top
+        assertTrue(
+            "Collapsed summary with comment action should leave room for the home chart within 320 dp, actual $summaryHeight",
+            summaryHeight <= 320.dp,
+        )
+        composeRule.onNodeWithTag("summary-comment-add").assertIsDisplayed()
+        val sectionBounds = composeRule.onNodeWithTag("summary-comment").getUnclippedBoundsInRoot()
+        val headerBounds = composeRule.onNodeWithTag("summary-header").getUnclippedBoundsInRoot()
+        assertTrue(
+            "Summary comment section must be laid out below the summary header without overlapping it",
+            sectionBounds.top >= headerBounds.bottom,
+        )
+    }
+
+    @Test
     fun compactSummaryHidesVisualStatusButKeepsUnavailableReasonInSemantics() {
         val values = weightOnlyValues(72.4)
         val latest = referenceItem("latest", "2026-08-15T12:42:00Z", values)
