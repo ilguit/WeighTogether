@@ -556,7 +556,7 @@ data class MeasurementsCallbacks(
     val onPendingClearDismissed: () -> Unit = {},
     val onHomeKgChartSeriesToggled: (seriesKey: String) -> Unit = {},
     val onSummaryCommentSaveRequested: (String?) -> Unit = {},
-    val onEditorCommentChanged: (measurementId: String, comment: String?) -> Unit = {},
+    val onEditorCommentChanged: (measurementId: String, comment: String?) -> Unit = { _, _ -> },
 ) {
     companion object {
         val None = MeasurementsCallbacks(

@@ -422,12 +422,9 @@ class MeasurementsViewModel(application: Application) : AndroidViewModel(applica
         viewModelScope.launch {
             val result = when {
                 !valuesChanged && commentChanged -> repository.updateComment(id, comment)
-                else if (current.isWeightOnly) {
-                    repository.updateWeightOnly(id, values.weightKg, comment)
-                } else {
-                    values.toDataValues()?.let { repository.update(id, it, comment) }
-                        ?: MeasurementMutationResult.Invalid
-                }
+                current.isWeightOnly -> repository.updateWeightOnly(id, values.weightKg, comment)
+                else -> values.toDataValues()?.let { repository.update(id, it, comment) }
+                    ?: MeasurementMutationResult.Invalid
             }
             val message = when (result) {
                 MeasurementMutationResult.Success -> R.string.message_measurement_updated_locally
@@ -662,7 +659,7 @@ internal fun MeasurementEntity.toMeasurementUiItem(
         ),
         isManuallyEdited = isManuallyEdited,
         origin = origin,
-        comment = entity.comment,
+        comment = comment,
         hasProfileSyncMismatch = hasProfileSyncMismatch,
         isOperationInProgress = isOperationInProgress,
     ).withReferencePresentation(
