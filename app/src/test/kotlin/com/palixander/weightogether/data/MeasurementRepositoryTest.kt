@@ -403,6 +403,88 @@ class MeasurementRepositoryTest {
     }
 
     @Test
+    fun updateCommentNormalizesAndValidatesButPreservesOtherFields() = runBlocking {
+        val dao = FakeMeasurementDao()
+        val original = measurement(
+            id = "commented",
+            healthConnectStatus = SyncStatus.SYNCED,
+            externalSyncPolicy = ExternalSyncPolicy.USER_LOCAL.name,
+        ).copy(
+            healthConnectWeightSynced = true,
+            fingerprint = "comment-fp",
+        )
+        dao.values[original.id] = original
+        val scheduler = FakeSyncScheduler()
+        val repository = repository(dao, scheduler)
+
+        // Comment with whitespace that should be normalized
+        val result = repository.updateComment(original.id, "  Вечером\n после   зала  ")
+
+        assertEquals(MeasurementMutationResult.Success, result)
+        val updated = dao.values.getValue(original.id)
+        // Comment should be normalized
+        assertEquals("Вечером после зала", updated.comment)
+        // Other fields should be preserved
+        assertEquals(original.fingerprint, updated.fingerprint)
+        assertEquals(original.healthConnectStatus, updated.healthConnectStatus)
+        assertEquals(original.externalSyncPolicy, updated.externalSyncPolicy)
+        // isManuallyEdited should be based on externalSyncPolicy
+        assertTrue(updated.isManuallyEdited) // USER_LOCAL → manually edited
+        // Scheduler should not be enqueued
+        assertTrue(scheduler.enqueued.isEmpty())
+    }
+
+    @Test
+    fun commentPreservedDuringWeightOnlyToFullUpgrade() = runBlocking {
+        val dao = FakeMeasurementDao()
+        val original = measurement(
+            id = "upgrade-test",
+            healthConnectStatus = SyncStatus.SYNCED,
+            measurementType = MeasurementType.WEIGHT_ONLY,
+        ).copy(
+            healthConnectWeightSynced = true,
+            comment = "Original comment",
+        )
+        dao.values[original.id] = original
+        val scheduler = FakeSyncScheduler()
+        val repository = repository(dao, scheduler)
+
+        // Store a full packet for the same measurement
+        val fullMeasurement = measurement(
+            id = original.id,
+            healthConnectStatus = SyncStatus.SYNCED,
+            measurementType = MeasurementType.FULL,
+            impedanceOhm = 500,
+            bmi = 22.9,
+            bodyFatPercent = 20.0,
+            bodyFatMassKg = 14.0,
+            waterPercent = 55.0,
+            waterMassKg = 38.5,
+            muscleMassKg = 40.0,
+            skeletalMuscleMassKg = 20.0,
+            boneMassKg = 3.0,
+            proteinPercent = 18.0,
+            proteinMassKg = 12.6,
+            visceralFatLevel = 7.0,
+            basalMetabolicRateKcal = 1_500.0,
+            metabolicAge = 35,
+            leanBodyMassKg = 56.0,
+            algorithmVersion = "test-v1",
+        )
+
+        val result = repository.store(fullMeasurement) as StoreResult.Inserted
+
+        assertTrue(result is StoreResult.Upgraded)
+        val upgraded = dao.values.getValue(original.id)
+        // Comment should be preserved from the original WEIGHT_ONLY row
+        assertEquals("Original comment", upgraded.comment)
+        // Should be FULL type now
+        assertEquals(MeasurementType.FULL, upgraded.measurementType)
+        // Scheduler should have enqueued the upgrade
+        assertTrue(upgraded.id in scheduler.enqueued)
+    }
+
+    @Test
     fun updateWithUnchangedValuesAndCommentOnlyChangesComment() = runBlocking {
         val dao = FakeMeasurementDao()
         val original = measurement(

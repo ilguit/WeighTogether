@@ -143,4 +143,53 @@ class ManualWeightStateOwnerTest {
         assertFalse(owner.draft.value!!.canSave)
         assertNotNull(owner.draft.value?.dateError)
     }
+
+    @Test fun draftCommentIsStoredAndPreserved() = runBlocking {
+        val owner = ManualWeightStateOwner(this, { _, _ -> ManualWeightResult.Invalid }, { _, _ -> }, clock)
+        owner.open(human, "Test")
+        owner.changeWeight("70")
+        owner.changeComment("  Тестовый комментарий\nс переносом  ")
+        val comment = owner.draft.value?.comment
+        assertEquals("Тестовый комментарий с переносом", comment)
+    }
+
+    @Test fun emptyCommentBecomesNull() = runBlocking {
+        val owner = ManualWeightStateOwner(this, { _, _ -> ManualWeightResult.Invalid }, { _, _ -> }, clock)
+        owner.open(human, "Test")
+        owner.changeWeight("70")
+        owner.changeComment("   ")
+        assertNull(owner.draft.value?.comment)
+    }
+
+    @Test fun commentExceedsMaxLengthIsRejected() = runBlocking {
+        val owner = ManualWeightStateOwner(this, { _, _ -> ManualWeightResult.Invalid }, { _, _ -> }, clock)
+        owner.open(human, "Test")
+        owner.changeWeight("70")
+        owner.changeComment("x".repeat(201))
+        assertFalse(owner.draft.value!!.canSave)
+        assertNotNull(owner.draft.value?.commentError)
+    }
+
+    @Test fun petCommentIsIgnored() = runBlocking {
+        val owner = ManualWeightStateOwner(this, { _, _ -> ManualWeightResult.Invalid }, { _, _ -> }, clock)
+        owner.open(pet, "Питомец")
+        owner.changeWeight("5")
+        owner.changeComment("Some comment")
+        // For pet, comment should be ignored/empty
+        assertEquals("", owner.draft.value?.comment)
+    }
+
+    @Test fun canSaveDependsOnCommentValidity() = runBlocking {
+        val owner = ManualWeightStateOwner(this, { _, _ -> ManualWeightResult.Invalid }, { _, _ -> }, clock)
+        owner.open(human, "Test")
+        owner.changeWeight("70")
+        // Initially no comment → canSave should be true
+        assertTrue(owner.draft.value!!.canSave)
+
+        owner.changeComment("x".repeat(201))
+        assertFalse(owner.draft.value!!.canSave)
+
+        owner.changeComment("Valid comment")
+        assertTrue(owner.draft.value!!.canSave)
+    }
 }

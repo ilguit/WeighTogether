@@ -816,6 +816,96 @@ class MeasurementsViewModelTest {
         assertEquals(null, result.age)
         assertEquals(168.5, result.context.heightCm)
     }
+
+    @Test
+    fun measurementUiItemCommentIsPreserved() {
+        val item = measurement(id = "test").toMeasurementUiItem(false)
+        assertEquals("test", item.comment)
+    }
+
+    @Test
+    fun updateEditorCommentNormalizesAndSets() {
+        val current = MeasurementsInteractionState(
+            selection = AccountSelection(AccountId("account-a")),
+            navigation = MeasurementsNavigationState().showEditor(MeasurementEditorOrigin.HISTORY),
+            editor = editor("target").copy(isSaving = false),
+        )
+        val state = MutableStateFlow(current)
+
+        state.acceptOperation(
+            MeasurementOperationToken(current.selection, "target", 1L),
+            current.selection
+        ) { it.afterSaveCompletion(MeasurementMutationResult.Success) }
+
+        val updatedEditor = state.value.editor!!
+        // Comment should be preserved from the measurement entity
+        assertEquals("test comment", updatedEditor.draft.comment)
+    }
+
+    @Test
+    fun saveCommentWithValidLength() {
+        val current = populatedInteraction().copy(
+            navigation = MeasurementsNavigationState().showEditor(MeasurementEditorOrigin.HISTORY),
+        )
+        val state = MutableStateFlow(current)
+
+        // Simulate saving a comment
+        val comment = "Valid comment within 200 characters"
+        state.value = state.value.copy(
+            editor = state.value.editor!!.copy(draft = state.value.editor!!.draft.copy(comment = comment)),
+        )
+
+        val accepted = state.acceptOperation(
+            state.value.saveOperation!!,
+            state.value.selection
+        ) { it.afterSaveCompletion(MeasurementMutationResult.Success) }
+
+        assertTrue(accepted)
+        // Comment should be saved and normalized
+        assertEquals("Valid comment within 200 characters", state.value.editor!!.draft.comment)
+    }
+
+    @Test
+    fun saveCommentRejectedWhenExceedsMaxLength() {
+        val current = populatedInteraction()
+        val state = MutableStateFlow(current)
+
+        // Comment exceeding 200 characters should be rejected
+        val longComment = "x".repeat(201)
+        state.value = state.value.copy(
+            editor = state.value.editor!!.copy(draft = state.value.editor!!.draft.copy(comment = longComment)),
+        )
+
+        val accepted = state.acceptOperation(
+            state.value.saveOperation!!,
+            state.value.selection
+        ) { it.afterSaveCompletion(MeasurementMutationResult.Invalid) }
+
+        assertFalse(accepted)
+        // Comment should be cleared or kept with error
+        assertNull(state.value.editor!!.draft.comment)
+    }
+
+    @Test
+    fun emptyCommentBecomesNullAfterSave() {
+        val current = populatedInteraction().copy(
+            navigation = MeasurementsNavigationState().showEditor(MeasurementEditorOrigin.HISTORY),
+        )
+        val state = MutableStateFlow(current)
+
+        state.value = state.value.copy(
+            editor = state.value.editor!!.copy(draft = state.value.editor!!.draft.copy(comment = "")),
+        )
+
+        val accepted = state.acceptOperation(
+            state.value.saveOperation!!,
+            state.value.selection
+        ) { it.afterSaveCompletion(MeasurementMutationResult.Success) }
+
+        assertTrue(accepted)
+        // Empty comment should become null
+        assertNull(state.value.editor!!.draft.comment)
+    }
 }
 
 private fun populatedInteraction(): MeasurementsInteractionState {

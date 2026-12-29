@@ -141,4 +141,40 @@ class ManualWeightScreenTest {
         compose.onNodeWithText("Профиль недоступен. Вернитесь к истории").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag(ManualWeightTags.Weight).assertTextContains("4,125")
     }
+
+    @Test fun commentFieldHasCorrectTag() {
+        compose.setContent { ScaleSyncTheme { ManualWeightScreen(draft(), {}, {}, {}, {}, {}, {}, {}) } }
+        compose.onNodeWithTag(ManualWeightTags.Comment).assertIsDisplayed()
+    }
+
+    @Test fun commentLimitAndErrorShownWhenExceeding() {
+        compose.setContent { ScaleSyncTheme { ManualWeightScreen(draft(), {}, {}, {}, {}, {}, {}, {}) } }
+        compose.onNodeWithTag(ManualWeightTags.Weight).performScrollTo().performTextInput("4,125")
+        // Input a comment that exceeds the max length
+        compose.onNodeWithTag(ManualWeightTags.Comment).performScrollTo().performTextInput("x".repeat(201))
+        // Save should be blocked
+        compose.onNodeWithTag(ManualWeightTags.Save).performScrollTo().assertIsNotEnabled()
+        // Error should be shown
+        compose.onNodeWithTag(ManualWeightTags.Comment).assertIsError()
+    }
+
+    @Test fun commentSavedWithinLimit() {
+        compose.setContent { ScaleSyncTheme { ManualWeightScreen(draft(), {}, {}, {}, {}, {}, {}, {}) } }
+        compose.onNodeWithTag(ManualWeightTags.Weight).performScrollTo().performTextInput("4,125")
+        // Input a valid comment within limit
+        compose.onNodeWithTag(ManualWeightTags.Comment).performScrollTo().performTextInput("Valid comment")
+        // Save should be enabled
+        compose.onNodeWithTag(ManualWeightTags.Save).performScrollTo().assertIsEnabled()
+    }
+
+    @Test fun commentHiddenForPetOwner() {
+        val petId = com.palixander.weightogether.domain.PetId("synthetic-retention-pet")
+        compose.runOnUiThread {
+            measurements = ViewModelProvider(compose.activity)[MeasurementsViewModel::class.java]
+            measurements.manualWeight.open(ManualWeightOwner.Pet(petId), "Питомец")
+            measurements.manualWeight.changeWeight("4,125")
+        }
+        // Comment field should be hidden or disabled for pet
+        compose.onNodeWithTag(ManualWeightTags.Comment).assertDoesNotExist()
+    }
 }
