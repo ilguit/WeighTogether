@@ -791,22 +791,25 @@ class AppDatabaseMigrationTest {
     fun migrate20To21PreservesDataAndSetsCommentDefaultNull() {
         val name = "comment-migration-20-21"
         helper.createDatabase(name, 20).apply {
-            execSQL("INSERT INTO measurements (id, fingerprint, measurementType, deviceAddress, measuredAtEpochSecond, rawPayloadHex, weightKg, accountId, externalSyncPolicy, ratingHeightCm, ratingHeightOrigin, comment) VALUES ('m', 'fp', 'FULL', 'AA:BB', 1000, '00ff', 70.0, 'a', 'AUTO', 180.0, 'CAPTURED', 'old comment')")
-            execSQL("INSERT INTO accounts (id, displayName, normalizedName, heightCm, birthDateEpochDay, sex, isProfileComplete, createdAtEpochMillis, updatedAtEpochMillis) VALUES ('a', 'Test', 'test', 180.0, 0, 'MALE', 1, 1, 2)")
+            execSQL("INSERT INTO accounts (id, displayName, normalizedName, isProfileComplete, createdAtEpochMillis, updatedAtEpochMillis) VALUES ('a', 'Test', 'test', 1, 1, 2)")
+            execSQL("INSERT INTO measurements (id, fingerprint, measurementType, deviceAddress, measuredAtEpochSecond, rawPayloadHex, weightKg, rawWeight, healthConnectStatus, healthConnectWeightSynced, createdAtEpochMillis, accountId, externalSyncPolicy) VALUES ('m', 'fp', 'FULL', 'AA:BB', 1000, '00ff', 70.0, 14000, 'PENDING', 0, 1, 'a', 'AUTO')")
             close()
         }
         helper.runMigrationsAndValidate(name, 21, true, AppDatabase.MIGRATION_20_21).apply {
-            query("SELECT id, comment FROM measurements WHERE id='m'").use { cursor ->
+            query("SELECT id, weightKg FROM measurements WHERE id='m'").use { cursor ->
                 assertTrue(cursor.moveToFirst())
                 assertEquals("m", cursor.getString(0))
-                // Comment column exists; value depends on migration logic
-                assertTrue(cursor.isNull(1) || cursor.getString(1) == "old comment")
-                // Verify the column exists
-                query("PRAGMA table_info(measurements)").use { pragma ->
-                    val columns = buildSet { while (pragma.moveToNext()) add(pragma.getString(1)) }
-                    assertTrue("comment" in columns)
-                }
+                assertEquals(70.0, cursor.getDouble(1), 0.0)
+            }
+            query("SELECT comment FROM measurements WHERE id='m'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertTrue(cursor.isNull(0))
+            }
+            query("PRAGMA table_info(measurements)").use { pragma ->
+                val columns = buildSet { while (pragma.moveToNext()) add(pragma.getString(1)) }
+                assertTrue("comment" in columns)
             }
             close()
         }
     }
+}

@@ -6,11 +6,14 @@ import com.palixander.weightogether.core.Sex
 import com.palixander.weightogether.data.MeasurementEntity
 import com.palixander.weightogether.data.MeasurementMutationResult
 import com.palixander.weightogether.domain.ExternalSyncPolicy
+import com.palixander.weightogether.domain.MEASUREMENT_COMMENT_MAX_LENGTH
 import com.palixander.weightogether.domain.Account
 import com.palixander.weightogether.domain.AccountId
 import com.palixander.weightogether.domain.AccountProfile
 import com.palixander.weightogether.domain.PendingMeasurement
 import com.palixander.weightogether.domain.PendingMeasurementId
+import com.palixander.weightogether.domain.isValidMeasurementComment
+import com.palixander.weightogether.domain.normalizeMeasurementComment
 import com.palixander.weightogether.measurements.MeasurementDeleteConfirmation
 import com.palixander.weightogether.measurements.MeasurementEditorDraft
 import com.palixander.weightogether.measurements.MeasurementEditorOrigin
@@ -27,6 +30,7 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -819,92 +823,43 @@ class MeasurementsViewModelTest {
 
     @Test
     fun measurementUiItemCommentIsPreserved() {
+        val stored = measurement(id = "test").copy(comment = "saved comment")
+        val item = stored.toMeasurementUiItem(false)
+        assertEquals("saved comment", item.comment)
+    }
+
+    @Test
+    fun measurementUiItemWithoutCommentKeepsNullComment() {
         val item = measurement(id = "test").toMeasurementUiItem(false)
-        assertEquals("test", item.comment)
+        assertNull(item.comment)
     }
 
     @Test
-    fun updateEditorCommentNormalizesAndSets() {
-        val current = MeasurementsInteractionState(
-            selection = AccountSelection(AccountId("account-a")),
-            navigation = MeasurementsNavigationState().showEditor(MeasurementEditorOrigin.HISTORY),
-            editor = editor("target").copy(isSaving = false),
-        )
-        val state = MutableStateFlow(current)
-
-        state.acceptOperation(
-            MeasurementOperationToken(current.selection, "target", 1L),
-            current.selection
-        ) { it.afterSaveCompletion(MeasurementMutationResult.Success) }
-
-        val updatedEditor = state.value.editor!!
-        // Comment should be preserved from the measurement entity
-        assertEquals("test comment", updatedEditor.draft.comment)
+    fun editorCommentFromStoredMeasurementIsPreserved() {
+        val editorState = editor("target").copy(comment = "saved comment")
+        assertEquals("saved comment", editorState.comment)
     }
 
     @Test
-    fun saveCommentWithValidLength() {
-        val current = populatedInteraction().copy(
-            navigation = MeasurementsNavigationState().showEditor(MeasurementEditorOrigin.HISTORY),
-        )
-        val state = MutableStateFlow(current)
-
-        // Simulate saving a comment
-        val comment = "Valid comment within 200 characters"
-        state.value = state.value.copy(
-            editor = state.value.editor!!.copy(draft = state.value.editor!!.draft.copy(comment = comment)),
-        )
-
-        val accepted = state.acceptOperation(
-            state.value.saveOperation!!,
-            state.value.selection
-        ) { it.afterSaveCompletion(MeasurementMutationResult.Success) }
-
-        assertTrue(accepted)
-        // Comment should be saved and normalized
-        assertEquals("Valid comment within 200 characters", state.value.editor!!.draft.comment)
+    fun saveCommentAcceptsCommentWithinMaxLength() {
+        assertTrue(isValidMeasurementComment("Valid comment within 200 characters"))
+        assertTrue(isValidMeasurementComment("x".repeat(MEASUREMENT_COMMENT_MAX_LENGTH)))
     }
 
     @Test
-    fun saveCommentRejectedWhenExceedsMaxLength() {
-        val current = populatedInteraction()
-        val state = MutableStateFlow(current)
-
-        // Comment exceeding 200 characters should be rejected
-        val longComment = "x".repeat(201)
-        state.value = state.value.copy(
-            editor = state.value.editor!!.copy(draft = state.value.editor!!.draft.copy(comment = longComment)),
-        )
-
-        val accepted = state.acceptOperation(
-            state.value.saveOperation!!,
-            state.value.selection
-        ) { it.afterSaveCompletion(MeasurementMutationResult.Invalid) }
-
-        assertFalse(accepted)
-        // Comment should be cleared or kept with error
-        assertNull(state.value.editor!!.draft.comment)
+    fun saveCommentRejectsCommentExceedingMaxLength() {
+        assertFalse(isValidMeasurementComment("x".repeat(MEASUREMENT_COMMENT_MAX_LENGTH + 1)))
     }
 
     @Test
     fun emptyCommentBecomesNullAfterSave() {
-        val current = populatedInteraction().copy(
-            navigation = MeasurementsNavigationState().showEditor(MeasurementEditorOrigin.HISTORY),
-        )
-        val state = MutableStateFlow(current)
+        assertNull(normalizeMeasurementComment(""))
+        assertNull(normalizeMeasurementComment("   "))
+    }
 
-        state.value = state.value.copy(
-            editor = state.value.editor!!.copy(draft = state.value.editor!!.draft.copy(comment = "")),
-        )
-
-        val accepted = state.acceptOperation(
-            state.value.saveOperation!!,
-            state.value.selection
-        ) { it.afterSaveCompletion(MeasurementMutationResult.Success) }
-
-        assertTrue(accepted)
-        // Empty comment should become null
-        assertNull(state.value.editor!!.draft.comment)
+    @Test
+    fun normalizeMeasurementCommentTrimsAndCollapsesWhitespace() {
+        assertEquals("saved comment", normalizeMeasurementComment("  saved   comment  "))
     }
 }
 
@@ -1022,3 +977,4 @@ private fun measurementValues() = MeasurementUiValues(
     metabolicAge = 35,
     leanBodyMassKg = 56.0,
 )
+

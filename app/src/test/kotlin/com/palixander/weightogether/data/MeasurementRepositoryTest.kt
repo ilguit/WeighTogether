@@ -408,10 +408,10 @@ class MeasurementRepositoryTest {
         val original = measurement(
             id = "commented",
             healthConnectStatus = SyncStatus.SYNCED,
-            externalSyncPolicy = ExternalSyncPolicy.USER_LOCAL.name,
         ).copy(
             healthConnectWeightSynced = true,
             fingerprint = "comment-fp",
+            externalSyncPolicy = ExternalSyncPolicy.USER_LOCAL.name,
         )
         dao.values[original.id] = original
         val scheduler = FakeSyncScheduler()
@@ -437,45 +437,20 @@ class MeasurementRepositoryTest {
     @Test
     fun commentPreservedDuringWeightOnlyToFullUpgrade() = runBlocking {
         val dao = FakeMeasurementDao()
-        val original = measurement(
-            id = "upgrade-test",
-            healthConnectStatus = SyncStatus.SYNCED,
-            measurementType = MeasurementType.WEIGHT_ONLY,
-        ).copy(
+        val scheduler = FakeSyncScheduler()
+        val repository = repository(dao, scheduler)
+        val partial = raw.copy(impedanceOhm = 0, hasImpedance = false)
+
+        val inserted = repository.store(partial) as StoreResult.Inserted
+        dao.values[inserted.value.id] = inserted.value.copy(
+            healthConnectStatus = SyncStatus.SYNCED.name,
             healthConnectWeightSynced = true,
             comment = "Original comment",
         )
-        dao.values[original.id] = original
-        val scheduler = FakeSyncScheduler()
-        val repository = repository(dao, scheduler)
-
-        // Store a full packet for the same measurement
-        val fullMeasurement = measurement(
-            id = original.id,
-            healthConnectStatus = SyncStatus.SYNCED,
-            measurementType = MeasurementType.FULL,
-            impedanceOhm = 500,
-            bmi = 22.9,
-            bodyFatPercent = 20.0,
-            bodyFatMassKg = 14.0,
-            waterPercent = 55.0,
-            waterMassKg = 38.5,
-            muscleMassKg = 40.0,
-            skeletalMuscleMassKg = 20.0,
-            boneMassKg = 3.0,
-            proteinPercent = 18.0,
-            proteinMassKg = 12.6,
-            visceralFatLevel = 7.0,
-            basalMetabolicRateKcal = 1_500.0,
-            metabolicAge = 35,
-            leanBodyMassKg = 56.0,
-            algorithmVersion = "test-v1",
-        )
-
-        val result = repository.store(fullMeasurement) as StoreResult.Inserted
+        val result = repository.store(raw)
 
         assertTrue(result is StoreResult.Upgraded)
-        val upgraded = dao.values.getValue(original.id)
+        val upgraded = dao.values.getValue(inserted.value.id)
         // Comment should be preserved from the original WEIGHT_ONLY row
         assertEquals("Original comment", upgraded.comment)
         // Should be FULL type now
