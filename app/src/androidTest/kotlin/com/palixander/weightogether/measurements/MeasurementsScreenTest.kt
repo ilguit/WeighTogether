@@ -29,6 +29,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.SemanticsMatcher
@@ -38,16 +39,21 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import com.palixander.weightogether.MeasurementsViewModel
+import com.palixander.weightogether.R
 import com.palixander.weightogether.charts.ChartScrollOffset
 import com.palixander.weightogether.core.ReferenceClassifier
 import com.palixander.weightogether.core.Sex
+import com.palixander.weightogether.domain.MEASUREMENT_COMMENT_MAX_LENGTH
 import com.palixander.weightogether.domain.PendingMeasurementId
 import com.palixander.weightogether.domain.PreliminaryDecisionReadiness
 import com.palixander.weightogether.ui.accounts.AccountSelectorTestTags
@@ -1287,11 +1293,11 @@ class MeasurementsScreenTest {
         )
         composeRule.setContent { ScaleSyncTheme { MeasurementsScreen(state, MeasurementsCallbacks.None) } }
         composeRule.runOnIdle { state = state.copy(destination = MeasurementsDestination.HISTORY) }
-        composeRule.onNodeWithTag("history-comment-commented").assertIsDisplayed()
-        composeRule.onNodeWithTag("history-comment-full-commented").assertDoesNotExist()
+        composeRule.onNodeWithTag("history-comment-commented", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("history-comment-full-commented", useUnmergedTree = true).assertDoesNotExist()
         composeRule.onNodeWithTag("history-toggle-commented").performClick()
-        composeRule.onNodeWithTag("history-comment-full-commented").assertIsDisplayed()
-        composeRule.onNodeWithTag("history-comment-commented").assertDoesNotExist()
+        composeRule.onNodeWithTag("history-comment-full-commented", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("history-comment-commented", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test
@@ -1307,6 +1313,218 @@ class MeasurementsScreenTest {
         composeRule.setContent { ScaleSyncTheme { MeasurementsScreen(state, MeasurementsCallbacks.None) } }
         composeRule.runOnIdle { state = state.copy(destination = MeasurementsDestination.HISTORY) }
         composeRule.onNodeWithTag("history-comment-plain").assertDoesNotExist()
+    }
+
+    @Test
+    fun summaryCommentSectionExistsForFinalizedLastMeasurement() {
+        val base = sampleState()
+        val latest = requireNotNull(base.summary).latest
+        val state = base.copy(
+            summaryCommentState = SummaryCommentState(
+                targetMeasurementId = latest.finalMeasurementId,
+                currentComment = latest.comment,
+                draft = latest.comment.orEmpty(),
+            ),
+        )
+
+        composeRule.setContent { ScaleSyncTheme { MeasurementsScreen(state, MeasurementsCallbacks.None) } }
+
+        composeRule.onNodeWithTag("summary-comment").assertExists()
+        composeRule.onNodeWithTag("summary-comment-add").assertExists()
+    }
+
+    @Test
+    fun summaryCommentSectionIsHiddenForPreliminaryLastMeasurement() {
+        val preliminary = preliminaryItem("pending-summary", "2026-08-15T12:42:00Z", 72.4)
+        val state = MeasurementsUiState(
+            isLoading = false,
+            measurements = listOf(preliminary),
+            summary = buildMeasurementSummary(listOf(preliminary)),
+            summaryCommentState = SummaryCommentState(
+                targetMeasurementId = preliminary.finalMeasurementId,
+                currentComment = preliminary.comment,
+                draft = preliminary.comment.orEmpty(),
+            ),
+        )
+
+        composeRule.setContent { ScaleSyncTheme { MeasurementsScreen(state, MeasurementsCallbacks.None) } }
+
+        composeRule.onNodeWithTag("summary-comment").assertDoesNotExist()
+        composeRule.onNodeWithTag("summary-comment-add").assertDoesNotExist()
+        composeRule.onNodeWithTag("summary-comment-text").assertDoesNotExist()
+    }
+
+    @Test
+    fun summaryCommentCancelRestoresStoredComment() {
+        val item = sampleItem("latest", "2026-08-15T12:42:00Z", 70.0, syncedSync())
+        val state = MeasurementsUiState(
+            isLoading = false,
+            measurements = listOf(item),
+            summary = buildMeasurementSummary(listOf(item)),
+            summaryCommentState = SummaryCommentState(
+                targetMeasurementId = "latest",
+                currentComment = "Stored comment",
+                draft = "Stored comment",
+            ),
+        )
+
+        composeRule.setContent { ScaleSyncTheme { MeasurementsScreen(state, MeasurementsCallbacks.None) } }
+
+        composeRule.onNodeWithTag("summary-comment-edit").performClick()
+        composeRule.onNodeWithTag("summary-comment-input")
+            .performTextReplacement("Changed draft")
+        composeRule.onNodeWithTag("summary-comment-cancel").performClick()
+        composeRule.onNodeWithTag("summary-comment-input").assertDoesNotExist()
+        composeRule.onNodeWithTag("summary-comment-text").assertTextContains("Stored comment")
+        composeRule.onNodeWithTag("summary-comment-edit").performClick()
+        composeRule.onNodeWithTag("summary-comment-input").assertTextContains("Stored comment")
+    }
+
+    @Test
+    fun summaryCommentAddSavesTypedDraft() {
+        val item = sampleItem("latest", "2026-08-15T12:42:00Z", 70.0, syncedSync())
+        val state = MeasurementsUiState(
+            isLoading = false,
+            measurements = listOf(item),
+            summary = buildMeasurementSummary(listOf(item)),
+            summaryCommentState = SummaryCommentState(
+                targetMeasurementId = "latest",
+                currentComment = null,
+                draft = "",
+            ),
+        )
+        var saved: String? = "not-called"
+        val callbacks = MeasurementsCallbacks.None.copy(onSummaryCommentSaveRequested = { saved = it })
+
+        composeRule.setContent { ScaleSyncTheme { MeasurementsScreen(state, callbacks) } }
+
+        composeRule.onNodeWithTag("summary-comment-add").performClick()
+        composeRule.onNodeWithTag("summary-comment-input")
+            .performTextReplacement("New comment")
+        composeRule.onNodeWithTag("summary-comment-save").performClick()
+        composeRule.runOnIdle { assertEquals("New comment", saved) }
+    }
+
+    @Test
+    fun editorCommentFieldShowsStoredCommentAndDispatchesChanges() {
+        var changed: Pair<String, String?>? = null
+        val callbacks = MeasurementsCallbacks.None.copy(
+            onEditorCommentChanged = { measurementId, comment -> changed = measurementId to comment },
+        )
+        val state = editorState(comment = "Stored comment")
+
+        composeRule.setContent { ScaleSyncTheme { MeasurementsScreen(state, callbacks) } }
+
+        scrollEditorToComment()
+        composeRule.onNodeWithTag("measurement-editor-comment")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTextContains("Stored comment")
+        composeRule.onNodeWithText("14/200", useUnmergedTree = true).assertExists()
+
+        composeRule.onNodeWithTag("measurement-editor-comment")
+            .performTextReplacement("Updated comment")
+
+        composeRule.runOnIdle { assertEquals("latest" to "Updated comment", changed) }
+    }
+
+    @Test
+    fun weightOnlyEditorCommentFieldIsEmptyAndDispatchesChanges() {
+        var changed: Pair<String, String?>? = null
+        val callbacks = MeasurementsCallbacks.None.copy(
+            onEditorCommentChanged = { measurementId, comment -> changed = measurementId to comment },
+        )
+        val state = editorState(
+            comment = null,
+            type = MeasurementUiType.WEIGHT_ONLY,
+            measurementId = "weight-only",
+        )
+
+        composeRule.setContent { ScaleSyncTheme { MeasurementsScreen(state, callbacks) } }
+
+        composeRule.onNodeWithTag("editor-weight-only-label").assertIsDisplayed()
+        scrollEditorToComment()
+        composeRule.onNodeWithTag("measurement-editor-comment")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(
+                SemanticsProperties.EditableText,
+                AnnotatedString(""),
+            ))
+        composeRule.onNodeWithText("0/200", useUnmergedTree = true).assertExists()
+
+        composeRule.onNodeWithTag("measurement-editor-comment")
+            .performTextReplacement("WEIGHT_ONLY comment")
+
+        composeRule.runOnIdle { assertEquals("weight-only" to "WEIGHT_ONLY comment", changed) }
+    }
+
+    @Test
+    fun editorCommentLongerThanLimitShowsTooLongError() {
+        val comment = "x".repeat(MEASUREMENT_COMMENT_MAX_LENGTH + 1)
+        val state = editorState(comment = comment)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+        composeRule.setContent { ScaleSyncTheme { MeasurementsScreen(state, MeasurementsCallbacks.None) } }
+
+        scrollEditorToComment()
+        composeRule.onNodeWithTag("measurement-editor-comment")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTextContains(comment)
+        composeRule.onNodeWithText(
+            context.getString(R.string.measurement_comment_too_long),
+            useUnmergedTree = true,
+        ).assertExists()
+        composeRule.onNodeWithText("201/200", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun editorCommentAtMaxLengthDoesNotShowTooLongError() {
+        val comment = "x".repeat(MEASUREMENT_COMMENT_MAX_LENGTH)
+        val state = editorState(comment = comment)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+        composeRule.setContent { ScaleSyncTheme { MeasurementsScreen(state, MeasurementsCallbacks.None) } }
+
+        scrollEditorToComment()
+        composeRule.onNodeWithTag("measurement-editor-comment")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(
+            context.getString(R.string.measurement_comment_too_long),
+            useUnmergedTree = true,
+        ).assertDoesNotExist()
+        composeRule.onNodeWithText("200/200", useUnmergedTree = true).assertExists()
+    }
+
+    private fun editorState(
+        comment: String? = null,
+        type: MeasurementUiType = MeasurementUiType.FULL,
+        measurementId: String = "latest",
+    ): MeasurementsUiState = MeasurementsUiState(
+        destination = MeasurementsDestination.EDITOR,
+        isLoading = false,
+        editor = MeasurementEditorState(
+            measurementId = measurementId,
+            measuredAtEpochSecond = Instant.parse("2026-08-15T12:42:00Z").epochSecond,
+            draft = when (type) {
+                MeasurementUiType.FULL -> MeasurementEditorDraft.from(sampleValues(72.4))
+                MeasurementUiType.WEIGHT_ONLY -> MeasurementEditorDraft.fromWeight(72.4)
+            },
+            type = type,
+            comment = comment,
+        ),
+    )
+
+    private fun scrollEditorToComment() {
+        if (composeRule.onAllNodesWithTag("measurement-editor-comment")
+                .fetchSemanticsNodes().isEmpty()
+        ) {
+            composeRule.onNode(hasScrollAction())
+                .performScrollToNode(hasTestTag("measurement-editor-comment"))
+        }
+        composeRule.onNodeWithTag("measurement-editor-comment").assertExists()
     }
 
     private fun callbacks(
