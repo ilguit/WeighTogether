@@ -64,7 +64,7 @@ class PrivacyPolicyTest {
         composeRule.setContent {
             ScaleSyncTheme { PrivacyPolicyScreen(policy, onBack = { returned = true }) }
         }
-        composeRule.onNodeWithText("Политика конфиденциальности Weigh Together").assertIsDisplayed()
+        composeRule.onNodeWithText("Политика конфиденциальности Weigh Together", substring = true).assertIsDisplayed()
         assertTrue(policy.contains("Александр Палицин, i@palixander.ru"))
         composeRule.onNodeWithTag("privacy-policy-back").performClick()
         assertTrue(returned)

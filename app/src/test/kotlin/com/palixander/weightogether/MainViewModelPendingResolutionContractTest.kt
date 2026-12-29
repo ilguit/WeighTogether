@@ -97,10 +97,11 @@ class MainViewModelPendingResolutionContractTest {
 }
 
 private fun String.substringBetween(start: String, end: String): String {
-    val startIndex = indexOf(start)
+    val text = replace("\r\n", "\n")
+    val startIndex = text.indexOf(start)
     require(startIndex >= 0) { "Missing contract start: $start" }
     val contentStart = startIndex + start.length
-    val endIndex = indexOf(end, contentStart)
+    val endIndex = text.indexOf(end, contentStart)
     require(endIndex >= 0) { "Missing contract end: $end" }
-    return substring(contentStart, endIndex)
+    return text.substring(contentStart, endIndex)
 }
