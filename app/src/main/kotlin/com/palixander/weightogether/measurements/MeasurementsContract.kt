@@ -7,6 +7,7 @@ import com.palixander.weightogether.domain.AccountId
 import com.palixander.weightogether.domain.PendingMeasurement
 import com.palixander.weightogether.domain.PendingMeasurementId
 import com.palixander.weightogether.domain.PreliminaryDecisionReadiness
+import com.palixander.weightogether.domain.isValidMeasurementComment
 import com.palixander.weightogether.domain.lifecycleAt
 import com.palixander.weightogether.ui.reference.ReferenceMetricPresentation
 import com.palixander.weightogether.ui.accounts.AccountSelectorUiState
@@ -460,7 +461,7 @@ data class MeasurementEditorState(
         get() = type == MeasurementUiType.WEIGHT_ONLY
 
     val canSave: Boolean
-        get() = !isSaving && draft.isValid
+        get() = !isSaving && draft.isValid && isValidMeasurementComment(comment)
 
     val measuredAt: Instant
         get() = Instant.ofEpochSecond(measuredAtEpochSecond)
@@ -483,16 +484,12 @@ val MeasurementDeleteConfirmation.measuredAt: Instant
     get() = Instant.ofEpochSecond(measuredAtEpochSecond)
 
 /**
- * Editing state for the optional comment of the latest finalized measurement on the summary.
- * The UI (step 5) drives isAdding/isEditing/isSaving; defaults reflect the stored latest comment.
+ * Comment of the latest finalized measurement on the summary: its mutation target and stored
+ * comment. The summary comment editor keeps its draft and editing mode locally in the UI.
  */
 data class SummaryCommentState(
     val targetMeasurementId: String? = null,
     val currentComment: String? = null,
-    val draft: String = "",
-    val isAdding: Boolean = false,
-    val isEditing: Boolean = false,
-    val isSaving: Boolean = false,
 )
 
 data class MeasurementsUiState(

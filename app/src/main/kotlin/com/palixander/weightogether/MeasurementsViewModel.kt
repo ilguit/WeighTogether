@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.palixander.weightogether.data.MeasurementEntity
 import com.palixander.weightogether.data.MeasurementMutationResult
+import com.palixander.weightogether.data.MeasurementRepository
 import com.palixander.weightogether.data.MeasurementType
 import com.palixander.weightogether.data.MeasurementValues
 import com.palixander.weightogether.data.RatingHeightOrigin
@@ -251,7 +252,6 @@ class MeasurementsViewModel(application: Application) : AndroidViewModel(applica
                 SummaryCommentState(
                     targetMeasurementId = latest.finalMeasurementId,
                     currentComment = latest.comment,
-                    draft = latest.comment.orEmpty(),
                 )
             },
             accountSelector = current.accountSelection.selector,
@@ -394,13 +394,11 @@ class MeasurementsViewModel(application: Application) : AndroidViewModel(applica
     }
 
     private fun updateEditorComment(measurementId: String, comment: String?) {
-        if (!isValidMeasurementComment(comment)) return
-        val normalized = normalizeMeasurementComment(comment)
         val current = currentInteraction()
         if (current.editor?.measurementId != measurementId) return
         interaction.update { state ->
             state.copy(
-                editor = state.editor?.takeIf { it.measurementId == measurementId }?.copy(comment = normalized),
+                editor = applyEditorComment(state.editor, measurementId, comment),
             )
         }
     }
@@ -410,47 +408,32 @@ class MeasurementsViewModel(application: Application) : AndroidViewModel(applica
         val current = owner.editor ?: return
         if (current.measurementId != id || current.isSaving) return
         val operation = operation(owner.selection, id)
-        val comment = normalizeMeasurementComment(current.comment)
-        val valuesChanged = !current.matchesEditorValues(values)
-        val storedComment = measurements.value.load.valuesOrEmpty().finalized
-            .firstOrNull { it.id == id }?.comment
-        val commentChanged = comment != storedComment
         interaction.value = owner.copy(
             editor = current.copy(isSaving = true),
             saveOperation = operation,
         )
         viewModelScope.launch {
-            val result = when {
-                !valuesChanged && commentChanged -> repository.updateComment(id, comment)
-                current.isWeightOnly -> repository.updateWeightOnly(id, values.weightKg, comment)
-                else -> values.toDataValues()?.let { repository.update(id, it, comment) }
-                    ?: MeasurementMutationResult.Invalid
-            }
-            val message = when (result) {
-                MeasurementMutationResult.Success -> R.string.message_measurement_updated_locally
-                MeasurementMutationResult.NotFound -> R.string.message_measurement_already_deleted
-                MeasurementMutationResult.Invalid -> R.string.error_check_entered_values
-            }
+            val result = saveEditorChanges(
+                repository = repository,
+                id = id,
+                values = values,
+                rawComment = current.comment,
+                isWeightOnly = current.isWeightOnly,
+            )
             if (interaction.acceptOperation(operation, container.accountSelection.selection.value) { state ->
                     state.afterSaveCompletion(result)
                 }
             ) {
-                showMessage(message)
+                showMessage(measurementUpdateResultMessage(result))
             }
         }
     }
 
     private fun saveComment(comment: String?) {
-        val latest = uiState.value.summary?.latest ?: return
-        val id = latest.finalMeasurementId ?: return
+        val state = uiState.value
         viewModelScope.launch {
-            val result = repository.updateComment(id, comment)
-            val message = when (result) {
-                MeasurementMutationResult.Success -> R.string.message_measurement_updated_locally
-                MeasurementMutationResult.NotFound -> R.string.message_measurement_already_deleted
-                MeasurementMutationResult.Invalid -> R.string.error_check_entered_values
-            }
-            showMessage(message)
+            val result = saveSummaryComment(repository, state, comment) ?: return@launch
+            showMessage(measurementUpdateResultMessage(result))
         }
     }
 
@@ -767,16 +750,44 @@ private fun MeasurementType.toUiType(): MeasurementUiType = when (this) {
     MeasurementType.WEIGHT_ONLY -> MeasurementUiType.WEIGHT_ONLY
 }
 
-/**
- * True when the submitted values are identical to the values held by the editor draft, so a save
- * that only changes the comment can be routed to the comment-only repository update.
- */
-private fun MeasurementEditorState.matchesEditorValues(values: MeasurementUiValues): Boolean {
+internal fun applyEditorComment(
+    editor: MeasurementEditorState?,
+    measurementId: String,
+    comment: String?,
+): MeasurementEditorState? {
+    if (editor == null || editor.measurementId != measurementId || editor.isSaving) return editor
+    return editor.copy(comment = comment)
+}
+
+internal suspend fun saveEditorChanges(
+    repository: MeasurementRepository,
+    id: String,
+    values: MeasurementUiValues,
+    rawComment: String?,
+    isWeightOnly: Boolean,
+): MeasurementMutationResult {
+    if (!isValidMeasurementComment(rawComment)) return MeasurementMutationResult.Invalid
+    val normalizedComment = normalizeMeasurementComment(rawComment)
     if (isWeightOnly) {
-        val currentWeight = draft[MeasurementField.WEIGHT_KG].trim().toDoubleOrNull()
-        return currentWeight != null && values.weightKg == currentWeight
+        return repository.updateWeightOnly(id, values.weightKg, normalizedComment)
     }
-    return draft.parsedValuesOrNull() == values
+    val dataValues = values.toDataValues() ?: return MeasurementMutationResult.Invalid
+    return repository.update(id, dataValues, normalizedComment)
+}
+
+internal suspend fun saveSummaryComment(
+    repository: MeasurementRepository,
+    state: MeasurementsUiState,
+    comment: String?,
+): MeasurementMutationResult? {
+    val id = state.summary?.latest?.finalMeasurementId ?: return null
+    return repository.updateComment(id, comment)
+}
+
+internal fun measurementUpdateResultMessage(result: MeasurementMutationResult): UiText = when (result) {
+    MeasurementMutationResult.Success -> uiText(R.string.message_measurement_updated_locally)
+    MeasurementMutationResult.NotFound -> uiText(R.string.message_measurement_already_deleted)
+    MeasurementMutationResult.Invalid -> uiText(R.string.error_check_entered_values)
 }
 
 internal data class MeasurementAccountSelection(

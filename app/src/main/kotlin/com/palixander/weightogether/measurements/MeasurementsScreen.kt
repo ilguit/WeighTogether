@@ -849,7 +849,6 @@ private fun MeasurementSummaryCard(
 
             if (commentState != null && commentEditorMode != SummaryCommentEditorMode.None) {
                 SummaryCommentSection(
-                    state = commentState,
                     draft = commentDraft,
                     onDraftChange = { commentDraft = it },
                     onSaveRequested = { value ->
@@ -957,7 +956,6 @@ private enum class SummaryCommentEditorMode {
 
 @Composable
 private fun SummaryCommentSection(
-    state: SummaryCommentState,
     draft: String,
     onDraftChange: (String) -> Unit,
     onSaveRequested: (String?) -> Unit,
@@ -992,7 +990,6 @@ private fun SummaryCommentSection(
                 )
             },
             isError = isCommentTooLong,
-            enabled = !state.isSaving,
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1000,7 +997,7 @@ private fun SummaryCommentSection(
         ) {
             TextButton(
                 onClick = { onSaveRequested(draft.takeIf { it.isNotBlank() }) },
-                enabled = !state.isSaving && !isCommentTooLong,
+                enabled = !isCommentTooLong,
                 modifier = Modifier
                     .heightIn(min = ScaleSyncDimensions.TouchTarget)
                     .testTag("summary-comment-save"),
