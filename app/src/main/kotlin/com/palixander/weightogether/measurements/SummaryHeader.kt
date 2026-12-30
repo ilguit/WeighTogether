@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.dp
 import com.palixander.weightogether.ui.components.ScaleSyncStatusTone
 import com.palixander.weightogether.ui.theme.ScaleSyncColors
 
-/** Keeps the actions together; moves date above when centering would cause overlap. */
+/** Keeps the actions together; presses history against them when centering would overlap, moving date above only when it no longer fits. */
 @Composable
 internal fun SummaryHeader(
     date: @Composable () -> Unit,
@@ -42,15 +42,15 @@ internal fun SummaryHeader(
         val datePlaceable = measurables[0].measure(loose)
         val centerX = (width - historyPlaceable.width) / 2
         val actionsX = width - actionsPlaceable.width
-        val oneRow = datePlaceable.width + 4.dp.roundToPx() <= centerX &&
-            centerX + historyPlaceable.width <= actionsX
+        val historyX = centerX.coerceAtMost(actionsX - historyPlaceable.width).coerceAtLeast(0)
+        val oneRow = datePlaceable.width + 4.dp.roundToPx() <= historyX
         val rowHeight = maxOf(historyPlaceable.height, actionsPlaceable.height)
         val dateHeight = if (oneRow) 0 else datePlaceable.height
         val height = if (oneRow) maxOf(rowHeight, datePlaceable.height) else dateHeight + rowHeight
         layout(width, height) {
             datePlaceable.placeRelative(0, if (oneRow) (height - datePlaceable.height) / 2 else 0)
             historyPlaceable.placeRelative(
-                centerX.coerceAtMost(actionsX - historyPlaceable.width).coerceAtLeast(0),
+                historyX,
                 dateHeight + (height - dateHeight - historyPlaceable.height) / 2,
             )
             actionsPlaceable.placeRelative(actionsX, dateHeight + (height - dateHeight - actionsPlaceable.height) / 2)
