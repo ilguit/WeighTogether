@@ -22,6 +22,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.palixander.weightogether.domain.MEASUREMENT_COMMENT_MAX_LENGTH
 import com.palixander.weightogether.domain.ManualWeightOwner
+import com.palixander.weightogether.domain.isValidMeasurementComment
+import com.palixander.weightogether.domain.normalizeMeasurementComment
 import com.palixander.weightogether.ui.components.ScaleSyncIconButton
 import com.palixander.weightogether.ui.icons.ScaleSyncIcons
 import com.palixander.weightogether.R
@@ -94,6 +96,8 @@ fun ManualWeightScreen(
             modifier = Modifier.fillMaxWidth().testTag(ManualWeightTags.Weight),
         )
         if (draft.owner is ManualWeightOwner.Human) {
+            val commentInvalid = !isValidMeasurementComment(draft.comment)
+            val normalizedCommentLength = normalizeMeasurementComment(draft.comment).orEmpty().length
             OutlinedTextField(
                 value = draft.comment,
                 onValueChange = { onCommentChanged(it) },
@@ -102,13 +106,14 @@ fun ManualWeightScreen(
                 maxLines = 3,
                 minLines = 1,
                 enabled = !draft.saving,
-                isError = draft.commentError != null,
-                supportingText = draft.commentError?.let { message -> { FormError(message.resolve(resources)) } }
-                    ?: if (draft.comment.isNotEmpty() && draft.comment.length > 200) {
-                        { FormError(stringResource(R.string.manual_weight_comment_too_long)) }
+                isError = commentInvalid,
+                supportingText = {
+                    if (commentInvalid) {
+                        FormError(stringResource(R.string.manual_weight_comment_too_long))
                     } else {
-                        { Text(stringResource(R.string.manual_weight_comment_counter, draft.comment.length, MEASUREMENT_COMMENT_MAX_LENGTH)) }
-                    },
+                        Text(stringResource(R.string.manual_weight_comment_counter, normalizedCommentLength, MEASUREMENT_COMMENT_MAX_LENGTH))
+                    }
+                },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
                 modifier = Modifier.fillMaxWidth().testTag(ManualWeightTags.Comment),
             )

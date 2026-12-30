@@ -34,7 +34,6 @@ data class ManualWeightDraft(
     val duplicate: Boolean = false,
     val error: UiText? = null,
     val dateError: UiText? = null,
-    val commentError: UiText? = null,
 ) {
     val weightError: UiText?
         get() = if (weight.isNotEmpty() && parseManualWeight(weight) == null) {

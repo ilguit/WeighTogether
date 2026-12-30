@@ -3,6 +3,8 @@ package com.palixander.weightogether.measurements
 import com.palixander.weightogether.ui.components.ManualOriginIndicator
 import com.palixander.weightogether.ui.components.HistoryMeasurementIndicators
 import com.palixander.weightogether.domain.MEASUREMENT_COMMENT_MAX_LENGTH
+import com.palixander.weightogether.domain.isValidMeasurementComment
+import com.palixander.weightogether.domain.normalizeMeasurementComment
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
@@ -961,7 +963,8 @@ private fun SummaryCommentSection(
     onSaveRequested: (String?) -> Unit,
     onCancelRequested: () -> Unit,
 ) {
-    val isCommentTooLong = draft.length > MEASUREMENT_COMMENT_MAX_LENGTH
+    val normalizedLength = normalizeMeasurementComment(draft).orEmpty().length
+    val isCommentTooLong = !isValidMeasurementComment(draft)
 
     Column(
         modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
@@ -984,7 +987,7 @@ private fun SummaryCommentSection(
                 Text(
                     text = stringResource(
                         R.string.measurement_comment_counter,
-                        draft.length,
+                        normalizedLength,
                         MEASUREMENT_COMMENT_MAX_LENGTH,
                     ),
                 )
@@ -996,7 +999,7 @@ private fun SummaryCommentSection(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             TextButton(
-                onClick = { onSaveRequested(draft.takeIf { it.isNotBlank() }) },
+                onClick = { onSaveRequested(normalizeMeasurementComment(draft)) },
                 enabled = !isCommentTooLong,
                 modifier = Modifier
                     .heightIn(min = ScaleSyncDimensions.TouchTarget)
@@ -1776,6 +1779,8 @@ private fun MeasurementEditorScreen(
             }
             item {
                 val commentValue = editor.comment.orEmpty()
+                val commentInvalid = !isValidMeasurementComment(commentValue)
+                val normalizedCommentLength = normalizeMeasurementComment(commentValue).orEmpty().length
                 OutlinedTextField(
                     value = commentValue,
                     onValueChange = { callbacks.onEditorCommentChanged(editor.measurementId, it) },
@@ -1785,18 +1790,18 @@ private fun MeasurementEditorScreen(
                         Text(
                             text = stringResource(
                                 R.string.measurement_comment_counter,
-                                commentValue.length,
+                                normalizedCommentLength,
                                 MEASUREMENT_COMMENT_MAX_LENGTH,
                             ),
                         )
-                        if (commentValue.length > MEASUREMENT_COMMENT_MAX_LENGTH) {
+                        if (commentInvalid) {
                             Text(
                                 text = stringResource(R.string.measurement_comment_too_long),
                                 color = MaterialTheme.colorScheme.error,
                             )
                         }
                     },
-                    isError = commentValue.length > MEASUREMENT_COMMENT_MAX_LENGTH,
+                    isError = commentInvalid,
                     enabled = !editor.isSaving,
                 )
             }
