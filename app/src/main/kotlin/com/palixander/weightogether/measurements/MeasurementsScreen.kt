@@ -670,7 +670,6 @@ private fun MeasurementSummaryCard(
                         onClick = onHistoryRequested,
                         modifier = Modifier
                             .heightIn(min = ScaleSyncDimensions.TouchTarget)
-                            .width(ScaleSyncDimensions.TouchTarget)
                             .testTag("summary-history"),
                         colors = ButtonDefaults.textButtonColors(contentColor = ScaleSyncColors.PrimaryPressed),
                         contentPadding = PaddingValues(0.dp),
