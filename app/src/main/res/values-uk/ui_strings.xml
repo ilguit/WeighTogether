@@ -112,9 +112,9 @@
     <string name="message_measurement_retry_queued">Повторну спробу додано до черги</string>
     <string name="error_clear_measurements">Не вдалося видалити вимірювання. Спробуйте ще раз.</string>
     <string name="message_measurement_deleted_locally">Локальне вимірювання видалено</string>
-    <string name="measurement_comment_label">Зміст (необов\'язковий)</string>
-    <string name="measurement_comment_add">Додати зміст</string>
-    <string name="measurement_comment_edit">Змінити зміст</string>
+    <string name="measurement_comment_label">Коментар (необов\'язковий)</string>
+    <string name="measurement_comment_add">Додати коментар</string>
+    <string name="measurement_comment_edit">Змінити коментар</string>
     <string name="measurement_comment_counter">%1$d/%2$d</string>
-    <string name="measurement_comment_too_long">Зміст довший за 200 символів</string>
+    <string name="measurement_comment_too_long">Коментар довший за 200 символів</string>
 </resources>
