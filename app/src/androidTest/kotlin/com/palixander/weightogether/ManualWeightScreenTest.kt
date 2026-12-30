@@ -117,8 +117,17 @@ class ManualWeightScreenTest {
         compose.setContent {
             var value by remember { mutableStateOf(draft().copy(weight = "4.125", duplicate = true)) }
             ScaleSyncTheme {
-                ManualWeightScreen(value, {}, {}, {}, {}, {}, { confirmations++ },
-                    { value = value.copy(duplicate = true) }, { value = value.copy(duplicate = false) })
+                ManualWeightScreen(
+                    draft = value,
+                    onWeightChanged = {},
+                    onCommentChanged = {},
+                    onDateChanged = {},
+                    onTimeChanged = {},
+                    onSave = { value = value.copy(duplicate = true) },
+                    onConfirmDuplicate = { confirmations++ },
+                    onDismissDuplicate = { value = value.copy(duplicate = false) },
+                    onBack = {},
+                )
             }
         }
         compose.onNodeWithText("Отмена").performClick()
@@ -206,5 +215,30 @@ class ManualWeightScreenTest {
         val draft = draft().copy(owner = ManualWeightOwner.Pet(com.palixander.weightogether.domain.PetId("synthetic-retention-pet")))
         compose.setContent { ScaleSyncTheme { ManualWeightScreen(draft, {}, {}, {}, {}, {}, {}, {}, {}) } }
         compose.onNodeWithTag(ManualWeightTags.Comment).assertDoesNotExist()
+    }
+
+    @Test fun commentWithOuterSpacesWithinLimitKeepsSaveEnabled() {
+        val commentTooLongMessage = compose.activity.getString(R.string.manual_weight_comment_too_long)
+        val comment = "  " + "x".repeat(200) + "  "
+        compose.setContent {
+            var value by remember { mutableStateOf(draft().copy(weight = "4,125", comment = comment)) }
+            ScaleSyncTheme {
+                ManualWeightScreen(
+                    draft = value,
+                    onWeightChanged = { value = value.copy(weight = it) },
+                    onCommentChanged = { value = value.copy(comment = it) },
+                    onDateChanged = {},
+                    onTimeChanged = {},
+                    onSave = {},
+                    onConfirmDuplicate = {},
+                    onDismissDuplicate = {},
+                    onBack = {},
+                )
+            }
+        }
+        compose.onNodeWithTag(ManualWeightTags.Comment).performScrollTo()
+        compose.onNodeWithText(commentTooLongMessage, useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText("200/200", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag(ManualWeightTags.Save).performScrollTo().assertIsEnabled()
     }
 }
