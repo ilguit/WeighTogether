@@ -207,11 +207,13 @@ class MeasurementsScreenTest {
         )
         composeRule.onNodeWithTag("summary-comment-add").assertIsDisplayed()
         val sectionBounds = composeRule.onNodeWithTag("summary-comment").getUnclippedBoundsInRoot()
-        val headerBounds = composeRule.onNodeWithTag("summary-header").getUnclippedBoundsInRoot()
-        assertTrue(
-            "Summary comment section must be laid out below the summary header without overlapping it",
-            sectionBounds.top >= headerBounds.bottom,
-        )
+        listOf("summary-date", "summary-history", "summary-sync-status", "summary-more-actions").forEach { tag ->
+            val headerBounds = composeRule.onNodeWithTag(tag).getUnclippedBoundsInRoot()
+            assertTrue(
+                "Summary comment section must be laid out below the summary header without overlapping it",
+                sectionBounds.top >= headerBounds.bottom,
+            )
+        }
     }
 
     @Test
