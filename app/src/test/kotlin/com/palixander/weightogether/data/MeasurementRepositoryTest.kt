@@ -911,7 +911,7 @@ class MeasurementRepositoryTest {
     )
 }
 
-private class FakeSyncScheduler(
+internal class FakeSyncScheduler(
     private val onCancel: (String) -> Unit = {},
     private val onReschedule: (String, Long) -> Unit = { _, _ -> },
 ) : MeasurementSyncScheduler {
@@ -959,7 +959,7 @@ private class FakePauseSettings(
     }
 }
 
-private class FakeMeasurementDao(
+internal class FakeMeasurementDao(
     private val events: MutableList<String> = mutableListOf(),
 ) : MeasurementDao {
     val values = linkedMapOf<String, MeasurementEntity>()

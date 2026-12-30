@@ -1470,6 +1470,31 @@ class BackupImportServiceTest {
     }
 
     @Test
+    fun `v10 import normalizes measurement comment`() {
+        val commented = document().copy(
+            measurements = listOf(document().measurements.single().copy(comment = "  after   jog  ")),
+        )
+        val imported = service.preview(
+            commented,
+            emptySnapshot(),
+            emptySettings,
+            BackupImportMode.REPLACE,
+        ).result.measurements.single()
+        assertEquals("after jog", imported.comment)
+
+        val blank = document().copy(
+            measurements = listOf(document().measurements.single().copy(comment = "   ")),
+        )
+        val importedBlank = service.preview(
+            blank,
+            emptySnapshot(),
+            emptySettings,
+            BackupImportMode.REPLACE,
+        ).result.measurements.single()
+        assertEquals(null, importedBlank.comment)
+    }
+
+    @Test
     fun `invalid measurement comment is rejected before import`() {
         val document = document().copy(
             measurements = listOf(document().measurements.single().copy(comment = "x".repeat(201))),

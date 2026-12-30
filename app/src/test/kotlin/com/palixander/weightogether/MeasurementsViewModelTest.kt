@@ -2,31 +2,40 @@ package com.palixander.weightogether
 
 import com.palixander.weightogether.data.ExternalSyncDestination
 import com.palixander.weightogether.core.BodyComposition
+import com.palixander.weightogether.core.BodyCompositionCalculator
 import com.palixander.weightogether.core.Sex
+import com.palixander.weightogether.core.UserProfile
+import com.palixander.weightogether.data.FakeMeasurementDao
+import com.palixander.weightogether.data.FakeSyncScheduler
 import com.palixander.weightogether.data.MeasurementEntity
 import com.palixander.weightogether.data.MeasurementMutationResult
+import com.palixander.weightogether.data.MeasurementRepository
+import com.palixander.weightogether.data.MeasurementType
+import com.palixander.weightogether.data.SyncStatus
 import com.palixander.weightogether.domain.ExternalSyncPolicy
-import com.palixander.weightogether.domain.MEASUREMENT_COMMENT_MAX_LENGTH
 import com.palixander.weightogether.domain.Account
 import com.palixander.weightogether.domain.AccountId
 import com.palixander.weightogether.domain.AccountProfile
 import com.palixander.weightogether.domain.PendingMeasurement
 import com.palixander.weightogether.domain.PendingMeasurementId
-import com.palixander.weightogether.domain.isValidMeasurementComment
-import com.palixander.weightogether.domain.normalizeMeasurementComment
 import com.palixander.weightogether.measurements.MeasurementDeleteConfirmation
 import com.palixander.weightogether.measurements.MeasurementEditorDraft
 import com.palixander.weightogether.measurements.MeasurementEditorOrigin
 import com.palixander.weightogether.measurements.MeasurementEditorState
+import com.palixander.weightogether.measurements.MeasurementSummaryPresentation
 import com.palixander.weightogether.measurements.MeasurementUiType
 import com.palixander.weightogether.measurements.MeasurementUiValues
 import com.palixander.weightogether.measurements.MeasurementsDestination
 import com.palixander.weightogether.measurements.MeasurementsNavigationState
+import com.palixander.weightogether.measurements.MeasurementsUiState
 import com.palixander.weightogether.measurements.PendingClearConfirmation
 import com.palixander.weightogether.measurements.buildHomeKgChartUiState
+import com.palixander.weightogether.measurements.toPreliminaryMeasurementUiItem
 import com.palixander.weightogether.ui.accounts.AccountSelectorUiState
+import com.palixander.weightogether.ui.text.uiText
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -841,25 +850,273 @@ class MeasurementsViewModelTest {
     }
 
     @Test
-    fun saveCommentAcceptsCommentWithinMaxLength() {
-        assertTrue(isValidMeasurementComment("Valid comment within 200 characters"))
-        assertTrue(isValidMeasurementComment("x".repeat(MEASUREMENT_COMMENT_MAX_LENGTH)))
+    fun saveEditorChangesPersistsChangedValuesAndCommentTogether() = runBlocking {
+        val dao = FakeMeasurementDao()
+        val scheduler = FakeSyncScheduler()
+        val repository = measurementRepository(dao, scheduler)
+        val original = measurement(id = "full-changed").copy(comment = "old")
+        dao.values[original.id] = original
+
+        val result = saveEditorChanges(
+            repository = repository,
+            id = original.id,
+            values = measurementValues().copy(weightKg = 69.25),
+            rawComment = "  after   jog  ",
+            isWeightOnly = false,
+        )
+
+        assertEquals(MeasurementMutationResult.Success, result)
+        val stored = dao.values.getValue(original.id)
+        assertEquals(69.25, stored.weightKg, 0.0)
+        assertEquals("after jog", stored.comment)
+        assertEquals(SyncStatus.LOCAL_ONLY.name, stored.healthConnectStatus)
+        assertEquals(ExternalSyncPolicy.USER_LOCAL.name, stored.externalSyncPolicy)
+        assertEquals(listOf(original.id), scheduler.cancelled)
+        assertTrue(scheduler.enqueued.isEmpty())
     }
 
     @Test
-    fun saveCommentRejectsCommentExceedingMaxLength() {
-        assertFalse(isValidMeasurementComment("x".repeat(MEASUREMENT_COMMENT_MAX_LENGTH + 1)))
+    fun saveEditorChangesWithUnchangedValuesUpdatesOnlyCommentWithoutManualEdit() = runBlocking {
+        val dao = FakeMeasurementDao()
+        val scheduler = FakeSyncScheduler()
+        val repository = measurementRepository(dao, scheduler)
+        val original = measurement(id = "full-unchanged").copy(
+            comment = "old",
+            healthConnectStatus = SyncStatus.SYNCED.name,
+            externalSyncPolicy = ExternalSyncPolicy.AUTO.name,
+        )
+        dao.values[original.id] = original
+
+        val updated = saveEditorChanges(
+            repository = repository,
+            id = original.id,
+            values = measurementValues(),
+            rawComment = "  after   jog  ",
+            isWeightOnly = false,
+        )
+
+        assertEquals(MeasurementMutationResult.Success, updated)
+        assertEquals(original.copy(comment = "after jog"), dao.values.getValue(original.id))
+        assertTrue(scheduler.cancelled.isEmpty())
+        assertTrue(scheduler.enqueued.isEmpty())
+
+        val clearedByNull = saveEditorChanges(
+            repository = repository,
+            id = original.id,
+            values = measurementValues(),
+            rawComment = null,
+            isWeightOnly = false,
+        )
+
+        assertEquals(MeasurementMutationResult.Success, clearedByNull)
+        assertEquals(original.copy(comment = null), dao.values.getValue(original.id))
+
+        val noted = saveEditorChanges(
+            repository = repository,
+            id = original.id,
+            values = measurementValues(),
+            rawComment = "note",
+            isWeightOnly = false,
+        )
+
+        assertEquals(MeasurementMutationResult.Success, noted)
+        assertEquals(original.copy(comment = "note"), dao.values.getValue(original.id))
+
+        val clearedByBlanks = saveEditorChanges(
+            repository = repository,
+            id = original.id,
+            values = measurementValues(),
+            rawComment = "   ",
+            isWeightOnly = false,
+        )
+
+        assertEquals(MeasurementMutationResult.Success, clearedByBlanks)
+        assertEquals(original.copy(comment = null), dao.values.getValue(original.id))
+        assertTrue(scheduler.cancelled.isEmpty())
+        assertTrue(scheduler.enqueued.isEmpty())
     }
 
     @Test
-    fun emptyCommentBecomesNullAfterSave() {
-        assertNull(normalizeMeasurementComment(""))
-        assertNull(normalizeMeasurementComment("   "))
+    fun saveEditorChangesRejectsOverlongCommentWithoutMutatingRow() = runBlocking {
+        val dao = FakeMeasurementDao()
+        val scheduler = FakeSyncScheduler()
+        val repository = measurementRepository(dao, scheduler)
+        val original = measurement(id = "full-overlong").copy(comment = "old")
+        dao.values[original.id] = original
+
+        val result = saveEditorChanges(
+            repository = repository,
+            id = original.id,
+            values = measurementValues().copy(weightKg = 69.25),
+            rawComment = "x".repeat(201),
+            isWeightOnly = false,
+        )
+
+        assertEquals(MeasurementMutationResult.Invalid, result)
+        assertEquals(original, dao.values.getValue(original.id))
+        assertTrue(scheduler.cancelled.isEmpty())
+        assertTrue(scheduler.enqueued.isEmpty())
     }
 
     @Test
-    fun normalizeMeasurementCommentTrimsAndCollapsesWhitespace() {
-        assertEquals("saved comment", normalizeMeasurementComment("  saved   comment  "))
+    fun saveEditorChangesWeightOnlyPersistsWeightAndComment() = runBlocking {
+        val dao = FakeMeasurementDao()
+        val scheduler = FakeSyncScheduler()
+        val repository = measurementRepository(dao, scheduler)
+        val original = weightOnlyMeasurement(id = "weight-only-changed").copy(comment = "old")
+        dao.values[original.id] = original
+
+        val result = saveEditorChanges(
+            repository = repository,
+            id = original.id,
+            values = measurementValues().copy(weightKg = 69.25),
+            rawComment = "  after   jog  ",
+            isWeightOnly = true,
+        )
+
+        assertEquals(MeasurementMutationResult.Success, result)
+        val stored = dao.values.getValue(original.id)
+        assertEquals(69.25, stored.weightKg, 0.0)
+        assertEquals("after jog", stored.comment)
+        assertEquals(SyncStatus.LOCAL_ONLY.name, stored.healthConnectStatus)
+        assertEquals(ExternalSyncPolicy.USER_LOCAL.name, stored.externalSyncPolicy)
+        assertEquals(listOf(original.id), scheduler.cancelled)
+        assertTrue(scheduler.enqueued.isEmpty())
+    }
+
+    @Test
+    fun saveEditorChangesWeightOnlyCommentOnlyDoesNotMarkEdited() = runBlocking {
+        val dao = FakeMeasurementDao()
+        val scheduler = FakeSyncScheduler()
+        val repository = measurementRepository(dao, scheduler)
+        val original = weightOnlyMeasurement(id = "weight-only-unchanged").copy(
+            comment = "old",
+            healthConnectStatus = SyncStatus.SYNCED.name,
+            externalSyncPolicy = ExternalSyncPolicy.AUTO.name,
+        )
+        dao.values[original.id] = original
+
+        val result = saveEditorChanges(
+            repository = repository,
+            id = original.id,
+            values = measurementValues().copy(weightKg = original.weightKg),
+            rawComment = "  note  ",
+            isWeightOnly = true,
+        )
+
+        assertEquals(MeasurementMutationResult.Success, result)
+        assertEquals(original.copy(comment = "note"), dao.values.getValue(original.id))
+        assertTrue(scheduler.cancelled.isEmpty())
+        assertTrue(scheduler.enqueued.isEmpty())
+    }
+
+    @Test
+    fun applyEditorCommentKeepsTypedSpacesAndOverlongDraft() {
+        val editorState = editor("target").copy(comment = "hello")
+
+        val withTrailingSpace = applyEditorComment(editorState, "target", "hello ")
+        assertEquals("hello ", withTrailingSpace?.comment)
+
+        val overlong = "x".repeat(201)
+        val withOverlong = applyEditorComment(editorState, "target", overlong)
+        assertEquals(overlong, withOverlong?.comment)
+        assertFalse(withOverlong!!.canSave)
+
+        assertEquals(editorState, applyEditorComment(editorState, "other-id", "changed"))
+        assertEquals("hello", applyEditorComment(editorState, "other-id", "changed")?.comment)
+
+        val saving = editorState.copy(isSaving = true)
+        assertEquals(saving, applyEditorComment(saving, "target", "changed"))
+        assertEquals("hello", applyEditorComment(saving, "target", "changed")?.comment)
+
+        assertNull(applyEditorComment(null, "target", "changed"))
+    }
+
+    @Test
+    fun saveSummaryCommentUpdatesLatestFinalizedMeasurementCommentOnly() = runBlocking {
+        val dao = FakeMeasurementDao()
+        val scheduler = FakeSyncScheduler()
+        val repository = measurementRepository(dao, scheduler)
+        val original = measurement(id = "latest-final").copy(
+            comment = "old",
+            healthConnectStatus = SyncStatus.SYNCED.name,
+            externalSyncPolicy = ExternalSyncPolicy.AUTO.name,
+        )
+        dao.values[original.id] = original
+        val finalizedState = MeasurementsUiState(
+            isLoading = false,
+            summary = MeasurementSummaryPresentation(
+                latest = original.toMeasurementUiItem(false),
+                previous = null,
+                weightDeltaKg = null,
+                keyMetrics = emptyList(),
+                additionalMetrics = emptyList(),
+            ),
+        )
+
+        val result = saveSummaryComment(repository, finalizedState, "  note  ")
+
+        assertEquals(MeasurementMutationResult.Success, result)
+        assertEquals(original.copy(comment = "note"), dao.values.getValue(original.id))
+        assertTrue(scheduler.cancelled.isEmpty())
+        assertTrue(scheduler.enqueued.isEmpty())
+
+        val noSummaryDao = FakeMeasurementDao()
+        val noSummaryScheduler = FakeSyncScheduler()
+        val noSummaryRepository = measurementRepository(noSummaryDao, noSummaryScheduler)
+        noSummaryDao.values[original.id] = original
+
+        val noSummaryResult = saveSummaryComment(
+            noSummaryRepository,
+            MeasurementsUiState(isLoading = false),
+            "note",
+        )
+
+        assertNull(noSummaryResult)
+        assertEquals(original, noSummaryDao.values.getValue(original.id))
+        assertTrue(noSummaryScheduler.cancelled.isEmpty())
+        assertTrue(noSummaryScheduler.enqueued.isEmpty())
+
+        val preliminaryDao = FakeMeasurementDao()
+        val preliminaryScheduler = FakeSyncScheduler()
+        val preliminaryRepository = measurementRepository(preliminaryDao, preliminaryScheduler)
+        preliminaryDao.values[original.id] = original
+        val preliminaryItem = pending(id = "pending-latest", hasImpedance = false)
+            .toPreliminaryMeasurementUiItem(now = Instant.ofEpochSecond(101))
+        assertNull(preliminaryItem.finalMeasurementId)
+        val preliminaryState = MeasurementsUiState(
+            isLoading = false,
+            summary = MeasurementSummaryPresentation(
+                latest = preliminaryItem,
+                previous = null,
+                weightDeltaKg = null,
+                keyMetrics = emptyList(),
+                additionalMetrics = emptyList(),
+            ),
+        )
+
+        val preliminaryResult = saveSummaryComment(preliminaryRepository, preliminaryState, "note")
+
+        assertNull(preliminaryResult)
+        assertEquals(original, preliminaryDao.values.getValue(original.id))
+        assertTrue(preliminaryScheduler.cancelled.isEmpty())
+        assertTrue(preliminaryScheduler.enqueued.isEmpty())
+    }
+
+    @Test
+    fun measurementUpdateResultMessageMapsAllResults() {
+        assertEquals(
+            uiText(R.string.message_measurement_updated_locally),
+            measurementUpdateResultMessage(MeasurementMutationResult.Success),
+        )
+        assertEquals(
+            uiText(R.string.message_measurement_already_deleted),
+            measurementUpdateResultMessage(MeasurementMutationResult.NotFound),
+        )
+        assertEquals(
+            uiText(R.string.error_check_entered_values),
+            measurementUpdateResultMessage(MeasurementMutationResult.Invalid),
+        )
     }
 }
 
@@ -978,3 +1235,32 @@ private fun measurementValues() = MeasurementUiValues(
     leanBodyMassKg = 56.0,
 )
 
+private fun measurementRepository(
+    dao: FakeMeasurementDao,
+    scheduler: FakeSyncScheduler,
+) = MeasurementRepository(
+    dao = dao,
+    profileProvider = { UserProfile(175.0, LocalDate.of(1990, 1, 1), Sex.MALE) },
+    calculator = BodyCompositionCalculator(ZoneId.of("UTC")),
+    syncScheduler = scheduler,
+)
+
+private fun weightOnlyMeasurement(id: String) = measurement(id).copy(
+    measurementType = MeasurementType.WEIGHT_ONLY,
+    impedanceOhm = null,
+    bmi = null,
+    bodyFatPercent = null,
+    bodyFatMassKg = null,
+    waterPercent = null,
+    waterMassKg = null,
+    muscleMassKg = null,
+    skeletalMuscleMassKg = null,
+    boneMassKg = null,
+    proteinPercent = null,
+    proteinMassKg = null,
+    visceralFatLevel = null,
+    basalMetabolicRateKcal = null,
+    metabolicAge = null,
+    leanBodyMassKg = null,
+    algorithmVersion = null,
+)
