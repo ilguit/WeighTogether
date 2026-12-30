@@ -148,22 +148,58 @@ class ManualWeightScreenTest {
     }
 
     @Test fun commentLimitAndErrorShownWhenExceeding() {
-        compose.setContent { ScaleSyncTheme { ManualWeightScreen(draft(), {}, {}, {}, {}, {}, {}, {}, {}) } }
+        val commentTooLongMessage = compose.activity.getString(R.string.manual_weight_comment_too_long)
+        compose.setContent {
+            var value by remember { mutableStateOf(draft()) }
+            ScaleSyncTheme {
+                ManualWeightScreen(
+                    draft = value,
+                    onWeightChanged = { value = value.copy(weight = it) },
+                    onCommentChanged = { value = value.copy(comment = it) },
+                    onDateChanged = {},
+                    onTimeChanged = {},
+                    onSave = {},
+                    onConfirmDuplicate = {},
+                    onDismissDuplicate = {},
+                    onBack = {},
+                )
+            }
+        }
         compose.onNodeWithTag(ManualWeightTags.Weight).performScrollTo().performTextInput("4,125")
         // Input a comment that exceeds the max length
         compose.onNodeWithTag(ManualWeightTags.Comment).performScrollTo().performTextInput("x".repeat(201))
-        // Save should be blocked
+        compose.waitForIdle()
+        // The too-long comment is shown as an error in the comment field.
+        compose.onNodeWithText(commentTooLongMessage, useUnmergedTree = true).assertExists()
+        // Save should be blocked: the comment is longer than the maximum allowed length.
         compose.onNodeWithTag(ManualWeightTags.Save).performScrollTo().assertIsNotEnabled()
-        // Error should be shown via the supporting text of the comment field.
     }
 
     @Test fun commentSavedWithinLimit() {
-        compose.setContent { ScaleSyncTheme { ManualWeightScreen(draft(), {}, {}, {}, {}, {}, {}, {}, {}) } }
+        compose.setContent {
+            var value by remember { mutableStateOf(draft()) }
+            ScaleSyncTheme {
+                ManualWeightScreen(
+                    draft = value,
+                    onWeightChanged = { value = value.copy(weight = it) },
+                    onCommentChanged = { value = value.copy(comment = it) },
+                    onDateChanged = {},
+                    onTimeChanged = {},
+                    onSave = {},
+                    onConfirmDuplicate = {},
+                    onDismissDuplicate = {},
+                    onBack = {},
+                )
+            }
+        }
         compose.onNodeWithTag(ManualWeightTags.Weight).performScrollTo().performTextInput("4,125")
         // Input a valid comment within limit
         compose.onNodeWithTag(ManualWeightTags.Comment).performScrollTo().performTextInput("Valid comment")
-        // Save should be enabled
+        compose.waitForIdle()
+        // Save should be enabled: the weight is valid and the comment is within the limit.
         compose.onNodeWithTag(ManualWeightTags.Save).performScrollTo().assertIsEnabled()
+        // The entered comment is present in the comment field.
+        compose.onNodeWithTag(ManualWeightTags.Comment).assertTextContains("Valid comment")
     }
 
     @Test fun commentHiddenForPetOwner() {
