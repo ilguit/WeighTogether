@@ -59,7 +59,7 @@ class BackupExportServiceTest {
             measurements = listOf(measurement()),
             pets = listOf(PetEntity("pet", "Dog", "dog", PetSpecies.DOG, 5, 6,
                 PetSex.FEMALE, "external:dog:breed", 2020, 2, null, DogAdultWeightCategory.II, heightCm = 31.5)),
-            petMeasurements = listOf(PetMeasurementEntity("pet-m", "pet", 7, 70.0, 74.0, 4.0)),
+            petMeasurements = listOf(PetMeasurementEntity("pet-m", "pet", 7, 70.0, 74.0, 4.0, comment = "после прогулки")),
             reminderSchedules = listOf(
                 WeighingReminderScheduleEntity("reminder", WeighingReminderOwnerType.ACCOUNT, "account", 540, 5,
                     WeighingReminderImportance.ALARM, true, 8, 9),
@@ -91,6 +91,7 @@ class BackupExportServiceTest {
         assertEquals(2, document.pets.single().birthMonth)
         assertEquals(DogAdultWeightCategory.II, document.pets.single().dogAdultWeightCategory)
         assertEquals(4.0, document.petMeasurements.single().petWeightKg, 0.0)
+        assertEquals("после прогулки", document.petMeasurements.single().comment)
         assertEquals("reminder", document.reminderSchedules.single().id)
         assertEquals(WeighingReminderImportance.ALARM, document.reminderSchedules.single().importance)
         assertEquals(listOf("bmi", "weight"), document.settings.selectedChartMetricKeys)

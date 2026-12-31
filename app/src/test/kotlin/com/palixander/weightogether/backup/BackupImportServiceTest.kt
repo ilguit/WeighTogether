@@ -1505,6 +1505,80 @@ class BackupImportServiceTest {
     }
 
     @Test
+    fun `v11 import preserves pet measurement comment and v10 imports without one`() {
+        val pet = BackupPetV2("p", "Cat", "cat", PetSpecies.CAT, 1, 2)
+        val commented = document().copy(
+            pets = listOf(pet),
+            petMeasurements = listOf(
+                BackupPetMeasurementV2("pm", "p", 3, 70.0, 74.0, 4.0, comment = "После прогулки"),
+            ),
+        )
+        val imported = service.preview(
+            commented,
+            emptySnapshot(),
+            emptySettings,
+            BackupImportMode.REPLACE,
+        ).result.petMeasurements.single()
+        assertEquals("После прогулки", imported.comment)
+
+        val legacy = BackupJsonCodec().decode(
+            BackupJsonCodec().encode(
+                commented.copy(
+                    schemaVersion = BACKUP_SCHEMA_VERSION_V10,
+                    petMeasurements = listOf(commented.petMeasurements.single().copy(comment = null)),
+                ),
+            ),
+        )
+        val importedLegacy = service.preview(
+            legacy,
+            emptySnapshot(),
+            emptySettings,
+            BackupImportMode.REPLACE,
+        ).result.petMeasurements.single()
+        assertEquals(null, importedLegacy.comment)
+    }
+
+    @Test
+    fun `v11 import normalizes pet measurement comment`() {
+        val pet = BackupPetV2("p", "Cat", "cat", PetSpecies.CAT, 1, 2)
+        fun doc(comment: String?) = document().copy(
+            pets = listOf(pet),
+            petMeasurements = listOf(
+                BackupPetMeasurementV2("pm", "p", 3, 70.0, 74.0, 4.0, comment = comment),
+            ),
+        )
+        val imported = service.preview(
+            doc("  after   jog  "),
+            emptySnapshot(),
+            emptySettings,
+            BackupImportMode.REPLACE,
+        ).result.petMeasurements.single()
+        assertEquals("after jog", imported.comment)
+
+        val importedBlank = service.preview(
+            doc("   "),
+            emptySnapshot(),
+            emptySettings,
+            BackupImportMode.REPLACE,
+        ).result.petMeasurements.single()
+        assertEquals(null, importedBlank.comment)
+    }
+
+    @Test
+    fun `invalid pet measurement comment is rejected before import`() {
+        val pet = BackupPetV2("p", "Cat", "cat", PetSpecies.CAT, 1, 2)
+        val document = document().copy(
+            pets = listOf(pet),
+            petMeasurements = listOf(
+                BackupPetMeasurementV2("pm", "p", 3, 70.0, 74.0, 4.0, comment = "x".repeat(201)),
+            ),
+        )
+        assertThrows(BackupException.Invalid::class.java) {
+            service.preview(document, emptySnapshot(), emptySettings, BackupImportMode.REPLACE)
+        }
+    }
+
+    @Test
     fun `v6 import preserves captured measurement context exactly`() {
         val source = document().copy(
             measurements = listOf(
