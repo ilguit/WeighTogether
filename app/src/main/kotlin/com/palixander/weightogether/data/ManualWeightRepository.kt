@@ -91,6 +91,7 @@ class ManualWeightRepository(
         owner: ManualWeightOwner.Pet,
         allowDuplicate: Boolean,
     ): ManualWeightResult {
+        if (!isValidMeasurementComment(request.comment)) return ManualWeightResult.Invalid
         val dao = database.petDao()
         if (dao.getPet(owner.petId.value) == null) return ManualWeightResult.OwnerUnavailable
         dao.getMeasurement(request.requestId)?.let { existing ->
@@ -107,7 +108,8 @@ class ManualWeightRepository(
         }
         dao.insertMeasurement(
             PetMeasurementEntity(request.requestId, owner.petId.value, request.measuredAt.epochSecond,
-                null, null, request.weightKg, MeasurementOrigin.MANUAL),
+                null, null, request.weightKg, MeasurementOrigin.MANUAL,
+                comment = normalizeMeasurementComment(request.comment)),
         )
         check(dao.updatePetTimestamp(owner.petId.value, clock.millis()) == 1)
         return ManualWeightResult.Saved(request.requestId, request.measuredAt)

@@ -788,6 +788,34 @@ class AppDatabaseMigrationTest {
     }
 
     @Test
+    fun migrate21To22PreservesPetMeasurementsAndSetsCommentDefaultNull() {
+        val name = "pet-comment-migration-21-22"
+        helper.createDatabase(name, 21).apply {
+            execSQL("INSERT INTO pets (id, displayName, normalizedName, species, createdAtEpochMillis, updatedAtEpochMillis) VALUES ('pet', 'Кот', 'кот', 'CAT', 1, 2)")
+            execSQL("INSERT INTO pet_measurements (id, petId, measuredAtEpochSecond, firstWeightKg, secondWeightKg, petWeightKg, origin, isManuallyEdited) VALUES ('pm', 'pet', 1000, 70.0, 74.125, 4.125, 'SCALE', 0)")
+            close()
+        }
+        helper.runMigrationsAndValidate(name, 22, true, AppDatabase.MIGRATION_21_22).apply {
+            query("SELECT id, petId, petWeightKg, origin FROM pet_measurements WHERE id='pm'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("pm", cursor.getString(0))
+                assertEquals("pet", cursor.getString(1))
+                assertEquals(4.125, cursor.getDouble(2), 0.0)
+                assertEquals("SCALE", cursor.getString(3))
+            }
+            query("SELECT comment FROM pet_measurements WHERE id='pm'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertTrue(cursor.isNull(0))
+            }
+            query("PRAGMA table_info(pet_measurements)").use { pragma ->
+                val columns = buildSet { while (pragma.moveToNext()) add(pragma.getString(1)) }
+                assertTrue("comment" in columns)
+            }
+            close()
+        }
+    }
+
+    @Test
     fun migrate20To21PreservesDataAndSetsCommentDefaultNull() {
         val name = "comment-migration-20-21"
         helper.createDatabase(name, 20).apply {

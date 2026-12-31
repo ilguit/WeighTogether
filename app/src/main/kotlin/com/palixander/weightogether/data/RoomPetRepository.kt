@@ -4,7 +4,10 @@ import androidx.room.withTransaction
 import com.palixander.weightogether.core.breed.BreedCatalog
 import com.palixander.weightogether.core.breed.BreedSpecies
 import com.palixander.weightogether.core.breed.canonicalBreedId
+import com.palixander.weightogether.domain.MEASUREMENT_COMMENT_MAX_LENGTH
 import com.palixander.weightogether.domain.NewPet
+import com.palixander.weightogether.domain.isValidMeasurementComment
+import com.palixander.weightogether.domain.normalizeMeasurementComment
 import com.palixander.weightogether.domain.Pet
 import com.palixander.weightogether.domain.PetDeletionPreview
 import com.palixander.weightogether.domain.PetId
@@ -129,11 +132,36 @@ class RoomPetRepository(
         petId: PetId,
         measurementId: String,
         petWeightKg: Double,
+        comment: String?,
     ): PetMeasurement = database.withTransaction {
         require(petWeightKg.isFinite() && petWeightKg > 0.0) {
             "Pet weight must be finite and positive"
         }
-        if (dao.updateMeasurementWeight(petId.value, measurementId, petWeightKg) != 1) {
+        require(isValidMeasurementComment(comment)) {
+            "Pet measurement comment must be at most $MEASUREMENT_COMMENT_MAX_LENGTH characters"
+        }
+        val normalizedComment = normalizeMeasurementComment(comment)
+        if (dao.updateMeasurementWeight(petId.value, measurementId, petWeightKg, normalizedComment) != 1) {
+            throw PetMeasurementNotFoundException(petId, measurementId)
+        }
+        checkNotNull(dao.getMeasurement(measurementId)).toDomain()
+    }
+
+    override suspend fun updateMeasurementComment(
+        petId: PetId,
+        measurementId: String,
+        comment: String?,
+    ): PetMeasurement = database.withTransaction {
+        require(isValidMeasurementComment(comment)) {
+            "Pet measurement comment must be at most $MEASUREMENT_COMMENT_MAX_LENGTH characters"
+        }
+        val normalizedComment = normalizeMeasurementComment(comment)
+        val current = dao.getMeasurement(measurementId)
+        if (current == null || current.petId != petId.value) {
+            throw PetMeasurementNotFoundException(petId, measurementId)
+        }
+        if (current.comment == normalizedComment) return@withTransaction current.toDomain()
+        if (dao.updateMeasurementComment(petId.value, measurementId, normalizedComment) != 1) {
             throw PetMeasurementNotFoundException(petId, measurementId)
         }
         checkNotNull(dao.getMeasurement(measurementId)).toDomain()
@@ -144,7 +172,11 @@ class RoomPetRepository(
         measuredAt: Instant,
         firstWeightKg: Double,
         secondWeightKg: Double,
+        comment: String?,
     ): PetMeasurement = database.withTransaction {
+        require(isValidMeasurementComment(comment)) {
+            "Pet measurement comment must be at most $MEASUREMENT_COMMENT_MAX_LENGTH characters"
+        }
         val pet = dao.getPet(petId.value) ?: throw PetNotFoundException(petId)
         val domain = PetMeasurement(
             id = newId(),
@@ -152,6 +184,7 @@ class RoomPetRepository(
             measuredAt = measuredAt,
             firstWeightKg = firstWeightKg,
             secondWeightKg = secondWeightKg,
+            comment = normalizeMeasurementComment(comment),
         )
         dao.insertMeasurement(domain.toEntity())
         check(dao.updatePetTimestamp(pet.id, now().toEpochMilli()) == 1) {
@@ -220,6 +253,7 @@ private fun PetMeasurement.toEntity(): PetMeasurementEntity = PetMeasurementEnti
     petWeightKg = petWeightKg,
     origin = origin,
     isManuallyEdited = isManuallyEdited,
+    comment = comment,
 )
 
 private fun PetWithLatestMeasurementRow.toDomain(): PetWithLatestWeight {

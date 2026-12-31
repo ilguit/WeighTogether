@@ -318,7 +318,8 @@ class ManualWeightRepositoryTest {
         assertEquals(ManualWeightResult.Invalid, result)
     }
 
-    @Test fun savePetSkipsComment() = runBlocking {
+    @Test
+    fun savePetStoresNormalizedComment() = runBlocking {
         val database = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
         database.accountDao().insert(
             AccountEntity("human", "Human", "human", null, null, null, false, 100, 100)
@@ -336,7 +337,7 @@ class ManualWeightRepositoryTest {
             ManualWeightOwner.Pet(PetId("pet")),
             70.0,
             Instant.parse("2026-09-04T14:12:00Z"),
-            "Some comment",
+            "  Evening\n after   walk  ",
         )
 
         val result = repository.save(request)
@@ -344,5 +345,32 @@ class ManualWeightRepositoryTest {
         assertTrue(result is ManualWeightResult.Saved)
         val row = requireNotNull(database.petDao().getMeasurement(request.requestId))
         assertEquals(request.requestId, row.id)
+        assertEquals("Evening after walk", row.comment)
+        assertEquals("Evening after walk", row.toDomain().comment)
+        database.close()
+    }
+
+    @Test
+    fun savePetWithLongCommentRejected() = runBlocking {
+        val database = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        database.petDao().insertPet(PetEntity("pet", "Cat", "cat", PetSpecies.CAT, 100, 100))
+        val clock = Clock.fixed(Instant.parse("2026-09-04T15:12:45Z"), ZoneOffset.UTC)
+        val repository = ManualWeightRepository(
+            database,
+            { },
+            clock,
+        )
+
+        val request = ManualWeightRequest(
+            UUID.randomUUID().toString(),
+            ManualWeightOwner.Pet(PetId("pet")),
+            70.0,
+            Instant.parse("2026-09-04T14:12:00Z"),
+            "x".repeat(201),
+        )
+
+        assertEquals(ManualWeightResult.Invalid, repository.save(request))
+        assertNull(database.petDao().getMeasurement(request.requestId))
+        database.close()
     }
 }

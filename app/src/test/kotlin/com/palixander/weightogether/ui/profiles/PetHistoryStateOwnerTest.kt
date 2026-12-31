@@ -1288,6 +1288,7 @@ private class FakeRepository(
     private val getPetBlock: (suspend (PetId) -> Pet?)? = null,
     private val deleteBlock: suspend (PetId, String) -> Unit = { _, _ -> error("unused") },
     private val updateWeightBlock: suspend (PetId, String, Double) -> PetMeasurement = { _, _, _ -> error("unused") },
+    private val updateCommentBlock: suspend (PetId, String, String?) -> PetMeasurement = { _, _, _ -> error("unused") },
 ) : PetRepository {
     val deleteCalls = mutableListOf<Pair<PetId, String>>()
     override fun observePets(): Flow<List<PetWithLatestWeight>> = observedPets
@@ -1308,11 +1309,18 @@ private class FakeRepository(
         petId: PetId,
         measurementId: String,
         petWeightKg: Double,
+        comment: String?,
     ): PetMeasurement = updateWeightBlock(petId, measurementId, petWeightKg)
+    override suspend fun updateMeasurementComment(
+        petId: PetId,
+        measurementId: String,
+        comment: String?,
+    ): PetMeasurement = updateCommentBlock(petId, measurementId, comment)
     override suspend fun recordCompletedMeasurement(
         petId: PetId,
         measuredAt: Instant,
         firstWeightKg: Double,
         secondWeightKg: Double,
+        comment: String?,
     ): PetMeasurement = error("unused")
 }

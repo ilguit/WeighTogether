@@ -196,10 +196,14 @@ data class PetMeasurement(
     val petWeightKg: Double = abs(requireNotNull(secondWeightKg) - requireNotNull(firstWeightKg)),
     val origin: MeasurementOrigin = MeasurementOrigin.SCALE,
     val isManuallyEdited: Boolean = false,
+    val comment: String? = null,
 ) {
     init {
         require(id.isNotBlank()) { "Pet measurement id must not be blank" }
         require(petWeightKg.isFinite() && petWeightKg > 0.0) { "Pet weight must be finite and positive" }
+        require(isValidMeasurementComment(comment)) {
+            "Pet measurement comment must be at most $MEASUREMENT_COMMENT_MAX_LENGTH characters"
+        }
         if (origin == MeasurementOrigin.MANUAL) {
             require(firstWeightKg == null && secondWeightKg == null) { "Manual weight has no source readings" }
         } else {

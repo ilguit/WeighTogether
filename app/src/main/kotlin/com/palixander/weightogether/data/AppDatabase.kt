@@ -21,7 +21,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         WeighingReminderScheduleEntity::class,
         WeighingReminderRuntimeEntity::class,
     ],
-    version = 21,
+    version = 22,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -69,6 +69,7 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRATION_17_18: Migration = Migration17To18
         val MIGRATION_19_20: Migration = Migration19To20
         val MIGRATION_20_21: Migration = Migration20To21
+        val MIGRATION_21_22: Migration = Migration21To22
         val MIGRATION_18_19: Migration = Migration18To19
         val MIGRATION_12_13: Migration = Migration12To13
 
@@ -104,6 +105,7 @@ abstract class AppDatabase : RoomDatabase() {
                 MIGRATION_18_19,
                 MIGRATION_19_20,
                 MIGRATION_20_21,
+                MIGRATION_21_22,
             )
             .build()
     }
