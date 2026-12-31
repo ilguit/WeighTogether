@@ -8,4 +8,9 @@
     <string name="action_save_changes">保存更改</string><string name="measurement_edit_title">编辑测量记录</string><string name="measurement_cancel_edit">取消编辑</string><string name="measurement_immutable_fields_help">日期、设备和来源数据无法更改，也不会重新计算衍生值。</string><string name="measurement_empty_latest_help">最新的稳定体重秤测量结果会显示在这里。</string><string name="measurement_unavailable">测量记录不可用</string><string name="action_back">返回</string><string name="measurement_delete_title">删除测量记录？</string><string name="measurement_delete_warning">该测量记录将被永久删除。Health Connect 中的数据不会更改。</string><string name="measurement_first">首次测量</string><string name="measurement_no_change">无变化</string>
     <string name="settings_profiles">资料</string><string name="settings_integrations">集成</string><string name="settings_scales">体重秤</string><string name="settings_backup">备份</string><string name="settings_additional">其他</string><string name="settings_about">关于</string><string name="settings_health_connect">Health Connect</string><string name="settings_diagnostics">诊断</string>
     <string name="message_measurement_already_deleted">该测量记录已被删除</string><string name="message_measurement_updated_locally">本地测量记录已更新</string><string name="error_check_entered_values">请检查输入的值</string><string name="message_no_unassigned_measurements">已没有未分配的测量记录</string><string name="message_unassigned_measurements_deleted">未分配的测量记录已删除</string><string name="message_measurement_retry_queued">已加入重试队列</string><string name="error_clear_measurements">无法清除测量记录，请重试。</string><string name="message_measurement_deleted_locally">本地测量记录已删除</string>
+    <string name="measurement_comment_label">备注（可选）</string>
+    <string name="measurement_comment_add">添加备注</string>
+    <string name="measurement_comment_edit">编辑备注</string>
+    <string name="measurement_comment_counter">%1$d/%2$d</string>
+    <string name="measurement_comment_too_long">备注超过 200 个字符</string>
 </resources>

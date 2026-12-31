@@ -43,6 +43,7 @@ interface MeasurementDao {
             healthConnectSyncedCalculatedValues = current.healthConnectSyncedCalculatedValues,
             ratingHeightCm = current.ratingHeightCm,
             ratingHeightOrigin = current.ratingHeightOrigin,
+            comment = current.comment,
         )
         return if (update(upgraded) == 1) {
             MeasurementUpsertResult.Upgraded(upgraded)
@@ -118,6 +119,9 @@ interface MeasurementDao {
         """,
     )
     suspend fun markLocalOnly(id: String): Int
+
+    @Query("UPDATE measurements SET comment = :comment WHERE id = :id")
+    suspend fun updateComment(id: String, comment: String?): Int
 
     @Query("DELETE FROM measurements WHERE id = :id")
     suspend fun delete(id: String): Int

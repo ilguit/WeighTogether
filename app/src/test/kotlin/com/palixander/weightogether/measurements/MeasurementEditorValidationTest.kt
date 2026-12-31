@@ -102,6 +102,24 @@ class MeasurementEditorValidationTest {
     }
 
     @Test
+    fun canSaveDependsOnCommentValidity() {
+        val draft = MeasurementEditorDraft.from(sampleValues())
+
+        fun editorWithComment(comment: String?) = MeasurementEditorState(
+            measurementId = "measurement-1",
+            measuredAtEpochSecond = 0L,
+            draft = draft,
+            comment = comment,
+        )
+
+        assertTrue(editorWithComment(null).canSave)
+        assertTrue(editorWithComment("  ").canSave)
+        assertTrue(editorWithComment("x".repeat(200)).canSave)
+        assertFalse(editorWithComment("x".repeat(201)).canSave)
+        assertTrue(editorWithComment("  " + "x".repeat(200) + "  ").canSave)
+    }
+
+    @Test
     fun weightOnlyDraftValidatesAndSubmitsOnlyWeight() {
         val draft = MeasurementEditorDraft.fromWeight(70.0)
         val editor = MeasurementEditorState(

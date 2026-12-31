@@ -51,7 +51,7 @@ class ManualWeightScreenTest {
     }
 
     @Test fun normalFormShowsOwnerAndCurrentMinuteFields() {
-        compose.setContent { ScaleSyncTheme { ManualWeightScreen(draft(), {}, {}, {}, {}, {}, {}, {}) } }
+        compose.setContent { ScaleSyncTheme { ManualWeightScreen(draft(), {}, {}, {}, {}, {}, {}, {}, {}) } }
         compose.onNodeWithTag(ManualWeightTags.Date).assertContentDescriptionEquals("Дата измерения: 04.09.2026")
         compose.onNodeWithTag(ManualWeightTags.Time).assertContentDescriptionEquals("Время измерения: 14:12")
         compose.onNodeWithTag(ManualWeightTags.Save).assertIsNotEnabled()
@@ -93,7 +93,7 @@ class ManualWeightScreenTest {
             CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
                 ScaleSyncTheme {
                     Box(Modifier.width(320.dp)) {
-                        ManualWeightScreen(value, { value = value.copy(weight = it) }, {}, {}, {}, {}, {}, { backCount++ })
+                        ManualWeightScreen(value, { value = value.copy(weight = it) }, {}, {}, {}, {}, {}, {}, { backCount++ })
                     }
                 }
             }
@@ -117,8 +117,17 @@ class ManualWeightScreenTest {
         compose.setContent {
             var value by remember { mutableStateOf(draft().copy(weight = "4.125", duplicate = true)) }
             ScaleSyncTheme {
-                ManualWeightScreen(value, {}, {}, {}, { value = value.copy(duplicate = true) },
-                    { confirmations++ }, { value = value.copy(duplicate = false) }, {})
+                ManualWeightScreen(
+                    draft = value,
+                    onWeightChanged = {},
+                    onCommentChanged = {},
+                    onDateChanged = {},
+                    onTimeChanged = {},
+                    onSave = { value = value.copy(duplicate = true) },
+                    onConfirmDuplicate = { confirmations++ },
+                    onDismissDuplicate = { value = value.copy(duplicate = false) },
+                    onBack = {},
+                )
             }
         }
         compose.onNodeWithText("Отмена").performClick()
@@ -132,7 +141,7 @@ class ManualWeightScreenTest {
     @Test fun failedSaveKeepsWeightAndDeletedProfileDisablesSave() {
         val value = mutableStateOf(draft().copy(weight = "4,125", error = UiText.Raw("Не удалось сохранить вес. Попробуйте ещё раз")))
         compose.setContent {
-            ScaleSyncTheme { ManualWeightScreen(value.value, {}, {}, {}, {}, {}, {}, {}) }
+            ScaleSyncTheme { ManualWeightScreen(value.value, {}, {}, {}, {}, {}, {}, {}, {}) }
         }
         compose.onNodeWithText("Не удалось сохранить вес. Попробуйте ещё раз").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag(ManualWeightTags.Save).performScrollTo().assertIsEnabled()
@@ -140,5 +149,96 @@ class ManualWeightScreenTest {
         compose.onNodeWithTag(ManualWeightTags.Save).assertIsNotEnabled()
         compose.onNodeWithText("Профиль недоступен. Вернитесь к истории").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag(ManualWeightTags.Weight).assertTextContains("4,125")
+    }
+
+    @Test fun commentFieldHasCorrectTag() {
+        compose.setContent { ScaleSyncTheme { ManualWeightScreen(draft(), {}, {}, {}, {}, {}, {}, {}, {}) } }
+        compose.onNodeWithTag(ManualWeightTags.Comment).assertIsDisplayed()
+    }
+
+    @Test fun commentLimitAndErrorShownWhenExceeding() {
+        val commentTooLongMessage = compose.activity.getString(R.string.manual_weight_comment_too_long)
+        compose.setContent {
+            var value by remember { mutableStateOf(draft()) }
+            ScaleSyncTheme {
+                ManualWeightScreen(
+                    draft = value,
+                    onWeightChanged = { value = value.copy(weight = it) },
+                    onCommentChanged = { value = value.copy(comment = it) },
+                    onDateChanged = {},
+                    onTimeChanged = {},
+                    onSave = {},
+                    onConfirmDuplicate = {},
+                    onDismissDuplicate = {},
+                    onBack = {},
+                )
+            }
+        }
+        compose.onNodeWithTag(ManualWeightTags.Weight).performScrollTo().performTextInput("4,125")
+        // Input a comment that exceeds the max length
+        compose.onNodeWithTag(ManualWeightTags.Comment).performScrollTo().performTextInput("x".repeat(201))
+        compose.waitForIdle()
+        // The too-long comment is shown as an error in the comment field.
+        compose.onNodeWithText(commentTooLongMessage, useUnmergedTree = true).assertExists()
+        // Save should be blocked: the comment is longer than the maximum allowed length.
+        compose.onNodeWithTag(ManualWeightTags.Save).performScrollTo().assertIsNotEnabled()
+    }
+
+    @Test fun commentSavedWithinLimit() {
+        compose.setContent {
+            var value by remember { mutableStateOf(draft()) }
+            ScaleSyncTheme {
+                ManualWeightScreen(
+                    draft = value,
+                    onWeightChanged = { value = value.copy(weight = it) },
+                    onCommentChanged = { value = value.copy(comment = it) },
+                    onDateChanged = {},
+                    onTimeChanged = {},
+                    onSave = {},
+                    onConfirmDuplicate = {},
+                    onDismissDuplicate = {},
+                    onBack = {},
+                )
+            }
+        }
+        compose.onNodeWithTag(ManualWeightTags.Weight).performScrollTo().performTextInput("4,125")
+        // Input a valid comment within limit
+        compose.onNodeWithTag(ManualWeightTags.Comment).performScrollTo().performTextInput("Valid comment")
+        compose.waitForIdle()
+        // Save should be enabled: the weight is valid and the comment is within the limit.
+        compose.onNodeWithTag(ManualWeightTags.Save).performScrollTo().assertIsEnabled()
+        // The entered comment is present in the comment field.
+        compose.onNodeWithTag(ManualWeightTags.Comment).assertTextContains("Valid comment")
+    }
+
+    @Test fun commentHiddenForPetOwner() {
+        val draft = draft().copy(owner = ManualWeightOwner.Pet(com.palixander.weightogether.domain.PetId("synthetic-retention-pet")))
+        compose.setContent { ScaleSyncTheme { ManualWeightScreen(draft, {}, {}, {}, {}, {}, {}, {}, {}) } }
+        compose.onNodeWithTag(ManualWeightTags.Comment).assertDoesNotExist()
+    }
+
+    @Test fun commentWithOuterSpacesWithinLimitKeepsSaveEnabled() {
+        val commentTooLongMessage = compose.activity.getString(R.string.manual_weight_comment_too_long)
+        val comment = "  " + "x".repeat(200) + "  "
+        compose.setContent {
+            var value by remember { mutableStateOf(draft().copy(weight = "4,125", comment = comment)) }
+            ScaleSyncTheme {
+                ManualWeightScreen(
+                    draft = value,
+                    onWeightChanged = { value = value.copy(weight = it) },
+                    onCommentChanged = { value = value.copy(comment = it) },
+                    onDateChanged = {},
+                    onTimeChanged = {},
+                    onSave = {},
+                    onConfirmDuplicate = {},
+                    onDismissDuplicate = {},
+                    onBack = {},
+                )
+            }
+        }
+        compose.onNodeWithTag(ManualWeightTags.Comment).performScrollTo()
+        compose.onNodeWithText(commentTooLongMessage, useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText("200/200", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag(ManualWeightTags.Save).performScrollTo().assertIsEnabled()
     }
 }

@@ -20,4 +20,9 @@
     <string name="message_measurement_retry_queued">Повторная отправка поставлена в очередь</string>
     <string name="error_clear_measurements">Не удалось очистить измерения. Попробуйте ещё раз.</string>
     <string name="message_measurement_deleted_locally">Локальное измерение удалено</string>
+    <string name="measurement_comment_label">Комментарий (необязательный)</string>
+    <string name="measurement_comment_add">Добавить комментарий</string>
+    <string name="measurement_comment_edit">Изменить комментарий</string>
+    <string name="measurement_comment_counter">%1$d/%2$d</string>
+    <string name="measurement_comment_too_long">Комментарий длиннее 200 символов</string>
 </resources>

@@ -14,6 +14,7 @@ data class ManualWeightRequest(
     val owner: ManualWeightOwner,
     val weightKg: Double,
     val measuredAt: Instant,
+    val comment: String? = null,
 )
 
 sealed interface ManualWeightResult {

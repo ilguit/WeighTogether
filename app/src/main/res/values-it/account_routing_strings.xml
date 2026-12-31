@@ -17,6 +17,9 @@
     <string name="manual_weight_future_time">Data e ora non possono essere nel futuro</string>
     <string name="manual_weight_check_fields">Controlla peso, data e ora</string>
     <string name="manual_weight_save_failed">Impossibile salvare il peso. Riprova</string>
+    <string name="manual_weight_comment">Commento (facoltativo)</string>
+    <string name="manual_weight_comment_counter">%1$d/%2$d</string>
+    <string name="manual_weight_comment_too_long">Commento più lungo di 200 caratteri</string>
     <string name="action_select">Seleziona</string>
     <string name="account_selector_label">Profilo</string>
     <string name="account_selector_cd">Seleziona un profilo per i dati</string>

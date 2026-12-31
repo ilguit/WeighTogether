@@ -264,4 +264,85 @@ class ManualWeightRepositoryTest {
             close()
         }
     }
+    @Test fun saveHumanWithCommentNormalizesAndStores() = runBlocking {
+        val database = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        database.accountDao().insert(
+            AccountEntity("human", "Human", "human", null, null, null, false, 100, 100)
+        )
+        database.appStateDao().replace(AppStateEntity(primaryAccountId = "human"))
+        val clock = Clock.fixed(Instant.parse("2026-09-04T15:12:45Z"), ZoneOffset.UTC)
+        val repository = ManualWeightRepository(
+            database,
+            { },
+            clock,
+        )
+
+        val request = ManualWeightRequest(
+            UUID.randomUUID().toString(),
+            ManualWeightOwner.Human(AccountId("human")),
+            70.0,
+            Instant.parse("2026-09-04T14:12:00Z"),
+            "  Evening\n after   gym  ",
+        )
+
+        val result = repository.save(request)
+
+        assertTrue(result is ManualWeightResult.Saved)
+        val measurement = requireNotNull(database.multiAccountMeasurementDao().get(request.requestId))
+        assertEquals("Evening after gym", measurement.comment)
+    }
+
+    @Test fun saveHumanWithLongCommentRejected() = runBlocking {
+        val database = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        database.accountDao().insert(
+            AccountEntity("human", "Human", "human", null, null, null, false, 100, 100)
+        )
+        database.appStateDao().replace(AppStateEntity(primaryAccountId = "human"))
+        val clock = Clock.fixed(Instant.parse("2026-09-04T15:12:45Z"), ZoneOffset.UTC)
+        val repository = ManualWeightRepository(
+            database,
+            { },
+            clock,
+        )
+
+        val request = ManualWeightRequest(
+            UUID.randomUUID().toString(),
+            ManualWeightOwner.Human(AccountId("human")),
+            70.0,
+            Instant.parse("2026-09-04T14:12:00Z"),
+            "x".repeat(201),
+        )
+
+        val result = repository.save(request)
+
+        assertEquals(ManualWeightResult.Invalid, result)
+    }
+
+    @Test fun savePetSkipsComment() = runBlocking {
+        val database = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        database.accountDao().insert(
+            AccountEntity("human", "Human", "human", null, null, null, false, 100, 100)
+        )
+        database.petDao().insertPet(PetEntity("pet", "Cat", "cat", PetSpecies.CAT, 100, 100))
+        val clock = Clock.fixed(Instant.parse("2026-09-04T15:12:45Z"), ZoneOffset.UTC)
+        val repository = ManualWeightRepository(
+            database,
+            { },
+            clock,
+        )
+
+        val request = ManualWeightRequest(
+            UUID.randomUUID().toString(),
+            ManualWeightOwner.Pet(PetId("pet")),
+            70.0,
+            Instant.parse("2026-09-04T14:12:00Z"),
+            "Some comment",
+        )
+
+        val result = repository.save(request)
+
+        assertTrue(result is ManualWeightResult.Saved)
+        val row = requireNotNull(database.petDao().getMeasurement(request.requestId))
+        assertEquals(request.requestId, row.id)
+    }
 }

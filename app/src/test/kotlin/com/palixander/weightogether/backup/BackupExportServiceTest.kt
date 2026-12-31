@@ -82,6 +82,7 @@ class BackupExportServiceTest {
         assertEquals(ExternalSyncPolicy.AUTO, document.measurements.single().externalSyncPolicy)
         assertEquals(179.5, document.measurements.single().ratingHeightCm)
         assertEquals(RatingHeightOrigin.RESTORED_CURRENT_ACCOUNT, document.measurements.single().ratingHeightOrigin)
+        assertEquals("after jog", document.measurements.single().comment)
         assertEquals(31.5, document.pets.single().heightCm!!, 0.0)
         assertEquals(PetSpecies.DOG, document.pets.single().species)
         assertEquals(PetSex.FEMALE, document.pets.single().sex)
@@ -182,5 +183,6 @@ class BackupExportServiceTest {
         deduplicationHash = "dedupe",
         ratingHeightCm = 179.5,
         ratingHeightOrigin = RatingHeightOrigin.RESTORED_CURRENT_ACCOUNT,
+        comment = "after jog",
     )
 }

@@ -268,6 +268,13 @@ object ScaleSyncIcons {
         )
     }
 
+    val Comment: ImageVector by lazy {
+        outlineIcon(
+            "Comment",
+            listOf("M4 4H20A2 2 0 0 1 22 6V14A2 2 0 0 1 20 16H10L5 20V16H4A2 2 0 0 1 2 14V6A2 2 0 0 1 4 4Z"),
+        )
+    }
+
     val Delete: ImageVector by lazy {
         outlineIcon(
             "Delete",

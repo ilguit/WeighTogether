@@ -356,6 +356,209 @@ class MeasurementRepositoryTest {
     }
 
     @Test
+    fun updateCommentStoresOnlyNoteWithoutEditingOrScheduling() = runBlocking {
+        val dao = FakeMeasurementDao()
+        val original = measurement(
+            id = "noted",
+            healthConnectStatus = SyncStatus.SYNCED,
+        ).copy(healthConnectWeightSynced = true)
+        dao.values[original.id] = original
+        val scheduler = FakeSyncScheduler()
+        val repository = repository(dao, scheduler)
+
+        val result = repository.updateComment(original.id, "  Вечером\n после   зала  ")
+
+        assertEquals(MeasurementMutationResult.Success, result)
+        assertEquals(
+            original.copy(comment = "Вечером после зала"),
+            dao.values.getValue(original.id),
+        )
+        assertTrue(scheduler.cancelled.isEmpty())
+        assertTrue(scheduler.enqueued.isEmpty())
+    }
+
+    @Test
+    fun updateCommentRejectsOverlongNoteAndMissingMeasurement() = runBlocking {
+        val dao = FakeMeasurementDao()
+        dao.values["noted"] = measurement(id = "noted")
+        val repository = repository(dao, FakeSyncScheduler())
+
+        assertEquals(
+            MeasurementMutationResult.Invalid,
+            repository.updateComment("noted", "x".repeat(201)),
+        )
+        assertEquals(
+            MeasurementMutationResult.NotFound,
+            repository.updateComment("missing", "note"),
+        )
+        assertEquals(
+            MeasurementMutationResult.Success,
+            repository.updateComment("noted", "x".repeat(200)),
+        )
+        assertEquals(
+            MeasurementMutationResult.Success,
+            repository.updateComment("noted", "   "),
+        )
+        assertNull(dao.values.getValue("noted").comment)
+    }
+
+    @Test
+    fun updateCommentNormalizesAndValidatesButPreservesOtherFields() = runBlocking {
+        val dao = FakeMeasurementDao()
+        val original = measurement(
+            id = "commented",
+            healthConnectStatus = SyncStatus.SYNCED,
+        ).copy(
+            healthConnectWeightSynced = true,
+            fingerprint = "comment-fp",
+            externalSyncPolicy = ExternalSyncPolicy.USER_LOCAL.name,
+        )
+        dao.values[original.id] = original
+        val scheduler = FakeSyncScheduler()
+        val repository = repository(dao, scheduler)
+
+        // Comment with whitespace that should be normalized
+        val result = repository.updateComment(original.id, "  Вечером\n после   зала  ")
+
+        assertEquals(MeasurementMutationResult.Success, result)
+        val updated = dao.values.getValue(original.id)
+        // Comment should be normalized
+        assertEquals("Вечером после зала", updated.comment)
+        // Other fields should be preserved
+        assertEquals(original.fingerprint, updated.fingerprint)
+        assertEquals(original.healthConnectStatus, updated.healthConnectStatus)
+        assertEquals(original.externalSyncPolicy, updated.externalSyncPolicy)
+        // isManuallyEdited should be based on externalSyncPolicy
+        assertTrue(updated.isManuallyEdited) // USER_LOCAL → manually edited
+        // Scheduler should not be enqueued
+        assertTrue(scheduler.enqueued.isEmpty())
+    }
+
+    @Test
+    fun commentPreservedDuringWeightOnlyToFullUpgrade() = runBlocking {
+        val dao = FakeMeasurementDao()
+        val scheduler = FakeSyncScheduler()
+        val repository = repository(dao, scheduler)
+        val partial = raw.copy(impedanceOhm = 0, hasImpedance = false)
+
+        val inserted = repository.store(partial) as StoreResult.Inserted
+        dao.values[inserted.value.id] = inserted.value.copy(
+            healthConnectStatus = SyncStatus.SYNCED.name,
+            healthConnectWeightSynced = true,
+            comment = "Original comment",
+        )
+        val result = repository.store(raw)
+
+        assertTrue(result is StoreResult.Upgraded)
+        val upgraded = dao.values.getValue(inserted.value.id)
+        // Comment should be preserved from the original WEIGHT_ONLY row
+        assertEquals("Original comment", upgraded.comment)
+        // Should be FULL type now
+        assertEquals(MeasurementType.FULL, upgraded.measurementType)
+        // Scheduler should have enqueued the upgrade
+        assertTrue(upgraded.id in scheduler.enqueued)
+    }
+
+    @Test
+    fun updateWithUnchangedValuesAndCommentOnlyChangesComment() = runBlocking {
+        val dao = FakeMeasurementDao()
+        val original = measurement(
+            id = "noted",
+            healthConnectStatus = SyncStatus.SYNCED,
+        ).copy(comment = "existing")
+        dao.values[original.id] = original
+        val scheduler = FakeSyncScheduler()
+        val repository = repository(dao, scheduler)
+
+        assertEquals(
+            MeasurementMutationResult.Success,
+            repository.update(original.id, original.values, " existing "),
+        )
+        assertEquals(
+            MeasurementMutationResult.Success,
+            repository.update(original.id, original.values, "  after   jog "),
+        )
+
+        assertEquals(
+            original.copy(comment = "after jog"),
+            dao.values.getValue(original.id),
+        )
+        assertTrue(scheduler.cancelled.isEmpty())
+        assertTrue(scheduler.enqueued.isEmpty())
+    }
+
+    @Test
+    fun updateWithChangedValuesKeepsNewCommentAndMarksEdited() = runBlocking {
+        val dao = FakeMeasurementDao()
+        val original = measurement(id = "noted", healthConnectStatus = SyncStatus.FAILED)
+        dao.values[original.id] = original
+        val scheduler = FakeSyncScheduler()
+        val repository = repository(dao, scheduler)
+
+        assertEquals(
+            MeasurementMutationResult.Success,
+            repository.update(original.id, editedValues(), "  after jog  "),
+        )
+
+        val updated = dao.values.getValue(original.id)
+        assertEquals("after jog", updated.comment)
+        assertEquals(SyncStatus.LOCAL_ONLY.name, updated.healthConnectStatus)
+        assertEquals(ExternalSyncPolicy.USER_LOCAL.name, updated.externalSyncPolicy)
+        assertEquals(editedValues(), updated.values)
+        assertEquals(listOf(original.id), scheduler.cancelled)
+        assertTrue(scheduler.enqueued.isEmpty())
+    }
+
+    @Test
+    fun updateWeightOnlyWithNewCommentOnlyDoesNotMarkEdited() = runBlocking {
+        val dao = FakeMeasurementDao()
+        val original = measurement(
+            id = "weight-only",
+            healthConnectStatus = SyncStatus.SYNCED,
+        ).copy(measurementType = MeasurementType.WEIGHT_ONLY)
+        dao.values[original.id] = original
+        val scheduler = FakeSyncScheduler()
+        val repository = repository(dao, scheduler)
+
+        assertEquals(
+            MeasurementMutationResult.Success,
+            repository.updateWeightOnly(original.id, original.weightKg, "  note  "),
+        )
+
+        assertEquals(
+            original.copy(comment = "note"),
+            dao.values.getValue(original.id),
+        )
+        assertTrue(scheduler.cancelled.isEmpty())
+        assertTrue(scheduler.enqueued.isEmpty())
+    }
+
+    @Test
+    fun updateWeightOnlyWithChangedWeightKeepsNewCommentAndMarksEdited() = runBlocking {
+        val dao = FakeMeasurementDao()
+        val original = measurement(
+            id = "weight-only",
+            healthConnectStatus = SyncStatus.SYNCED,
+        ).copy(measurementType = MeasurementType.WEIGHT_ONLY)
+        dao.values[original.id] = original
+        val scheduler = FakeSyncScheduler()
+        val repository = repository(dao, scheduler)
+
+        assertEquals(
+            MeasurementMutationResult.Success,
+            repository.updateWeightOnly(original.id, 69.25, "  note  "),
+        )
+
+        val updated = dao.values.getValue(original.id)
+        assertEquals(69.25, updated.weightKg, 0.0)
+        assertEquals("note", updated.comment)
+        assertEquals(SyncStatus.LOCAL_ONLY.name, updated.healthConnectStatus)
+        assertEquals(ExternalSyncPolicy.USER_LOCAL.name, updated.externalSyncPolicy)
+        assertEquals(listOf(original.id), scheduler.cancelled)
+        assertTrue(scheduler.enqueued.isEmpty())
+    }
+
+    @Test
     fun invalidValuesAreRejectedWithoutChangingOrCancelling() = runBlocking {
         val original = measurement(id = "edited")
         val invalidValues = listOf(
@@ -708,7 +911,7 @@ class MeasurementRepositoryTest {
     )
 }
 
-private class FakeSyncScheduler(
+internal class FakeSyncScheduler(
     private val onCancel: (String) -> Unit = {},
     private val onReschedule: (String, Long) -> Unit = { _, _ -> },
 ) : MeasurementSyncScheduler {
@@ -756,7 +959,7 @@ private class FakePauseSettings(
     }
 }
 
-private class FakeMeasurementDao(
+internal class FakeMeasurementDao(
     private val events: MutableList<String> = mutableListOf(),
 ) : MeasurementDao {
     val values = linkedMapOf<String, MeasurementEntity>()
@@ -828,6 +1031,12 @@ private class FakeMeasurementDao(
             healthConnectError = null,
             externalSyncPolicy = ExternalSyncPolicy.USER_LOCAL.name,
         )
+        return 1
+    }
+
+    override suspend fun updateComment(id: String, comment: String?): Int {
+        val value = values[id] ?: return 0
+        values[id] = value.copy(comment = comment)
         return 1
     }
 

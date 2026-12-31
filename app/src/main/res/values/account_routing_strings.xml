@@ -16,6 +16,9 @@
     <string name="manual_weight_future_time">Date and time cannot be in the future</string>
     <string name="manual_weight_check_fields">Check the weight, date, and time</string>
     <string name="manual_weight_save_failed">Could not save weight. Try again</string>
+    <string name="manual_weight_comment">Comment (optional)</string>
+    <string name="manual_weight_comment_counter">%1$d/%2$d</string>
+    <string name="manual_weight_comment_too_long">Comment longer than 200 characters</string>
     <string name="action_select">Select</string>
     <string name="account_selector_label">Profile</string>
     <string name="account_selector_cd">Select a profile for the data</string>

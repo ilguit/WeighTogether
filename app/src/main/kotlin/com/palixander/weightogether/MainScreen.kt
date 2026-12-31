@@ -732,6 +732,7 @@ internal fun ScaleSyncScaffold(
                     manualDraft != null && manualWeightOwner != null -> com.palixander.weightogether.ui.manualweight.ManualWeightScreen(
                         draft = manualDraft,
                         onWeightChanged = manualWeightOwner::changeWeight,
+                        onCommentChanged = manualWeightOwner::changeComment,
                         onDateChanged = manualWeightOwner::changeDate,
                         onTimeChanged = manualWeightOwner::changeTime,
                         onSave = { manualWeightOwner.submit() },

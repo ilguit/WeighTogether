@@ -108,4 +108,9 @@
     <string name="message_measurement_retry_queued">Retry queued</string>
     <string name="error_clear_measurements">Could not clear measurements. Try again.</string>
     <string name="message_measurement_deleted_locally">Local measurement deleted</string>
+    <string name="measurement_comment_label">Comment (optional)</string>
+    <string name="measurement_comment_add">Add comment</string>
+    <string name="measurement_comment_edit">Edit comment</string>
+    <string name="measurement_comment_counter">%1$d/%2$d</string>
+    <string name="measurement_comment_too_long">Comment longer than 200 characters</string>
 </resources>

@@ -3,7 +3,9 @@ package com.palixander.weightogether.backup
 import com.palixander.weightogether.data.MeasurementType
 import com.palixander.weightogether.core.breed.BreedCatalog
 import com.palixander.weightogether.core.breed.BreedSpecies
+import com.palixander.weightogether.domain.MEASUREMENT_COMMENT_MAX_LENGTH
 import com.palixander.weightogether.domain.PetSpecies
+import com.palixander.weightogether.domain.isValidMeasurementComment
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonElement
@@ -27,6 +29,9 @@ class BackupJsonCodec(
         val root = gson.toJsonTree(document).asJsonObject
         if (document.schemaVersion < BACKUP_SCHEMA_VERSION_V9) {
             root.getAsJsonArray("pets").forEach { it.asJsonObject.remove("heightCm") }
+        }
+        if (document.schemaVersion < BACKUP_SCHEMA_VERSION_V10) {
+            root.getAsJsonArray("measurements").forEach { it.asJsonObject.remove("comment") }
         }
         if (document.schemaVersion < BACKUP_SCHEMA_VERSION_V5) {
             root.getAsJsonArray("measurements").forEach { it.asJsonObject.remove("origin") }
@@ -142,10 +147,11 @@ class BackupJsonCodec(
                     version >= BACKUP_SCHEMA_VERSION_V5 -> MEASUREMENT_KEYS_CURRENT + setOf("ratingHeightCm", "ratingHeightOrigin", "origin")
                     version >= BACKUP_SCHEMA_VERSION_V3 -> MEASUREMENT_KEYS_CURRENT + setOf("ratingHeightCm", "ratingHeightOrigin")
                     else -> MEASUREMENT_KEYS_CURRENT - setOf("ratingHeightCm", "ratingHeightOrigin")
-                }
+                }.let { keys -> if (version >= BACKUP_SCHEMA_VERSION_V10) keys + "comment" else keys }
                 requireKeys(path, expectedKeys)
                 requireStrings(path, MEASUREMENT_STRING_KEYS_CURRENT)
                 requireNullableStrings(path, MEASUREMENT_NULLABLE_STRING_KEYS_CURRENT)
+                if (version >= BACKUP_SCHEMA_VERSION_V10) requireNullableStrings(path, setOf("comment"))
                 if (version >= BACKUP_SCHEMA_VERSION_V5) requireEnum(path, "origin", setOf("LEGACY", "SCALE", "MANUAL"))
                 if (version >= BACKUP_SCHEMA_VERSION_V3) requireStrings(path, setOf("ratingHeightOrigin"))
                 requireNumbers(path, MEASUREMENT_NUMBER_KEYS)
@@ -315,6 +321,12 @@ class BackupJsonCodec(
                     "$path.ratingHeightOrigin",
                     "must be a known origin",
                 )
+            }
+            if (document.schemaVersion < BACKUP_SCHEMA_VERSION_V10) {
+                invalidUnless(measurement.comment == null, "$path.comment", "requires schema v10")
+            }
+            measurement.comment?.let {
+                invalidUnless(isValidMeasurementComment(it), "$path.comment", "must be at most $MEASUREMENT_COMMENT_MAX_LENGTH characters")
             }
             if (measurement.measurementType == MeasurementType.FULL) {
                 invalidUnless(measurement.impedanceOhm != null && measurement.algorithmVersion != null && calculated.all { it != null } && measurement.metabolicAge != null, path, "full measurement has missing calculated fields")
@@ -549,7 +561,8 @@ class BackupJsonCodec(
             BACKUP_SCHEMA_VERSION_V6,
             BACKUP_SCHEMA_VERSION_V7,
             BACKUP_SCHEMA_VERSION_V8,
-            BACKUP_SCHEMA_VERSION,
+            BACKUP_SCHEMA_VERSION_V9,
+            BACKUP_SCHEMA_VERSION_V10,
         )
     }
 }

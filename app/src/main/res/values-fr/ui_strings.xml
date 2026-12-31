@@ -106,4 +106,9 @@
     <string name="message_measurement_retry_queued">Retour en file d\'attente</string>
     <string name="error_clear_measurements">Je n\'ai pas pu effacer les mesures.</string>
     <string name="message_measurement_deleted_locally">Mesure locale supprimée</string>
+    <string name="measurement_comment_label">Commentaire (facultatif)</string>
+    <string name="measurement_comment_add">Ajouter un commentaire</string>
+    <string name="measurement_comment_edit">Modifier le commentaire</string>
+    <string name="measurement_comment_counter">%1$d/%2$d</string>
+    <string name="measurement_comment_too_long">Commentaire de plus de 200 caractères</string>
 </resources>

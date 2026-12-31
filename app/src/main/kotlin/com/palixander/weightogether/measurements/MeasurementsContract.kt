@@ -7,6 +7,7 @@ import com.palixander.weightogether.domain.AccountId
 import com.palixander.weightogether.domain.PendingMeasurement
 import com.palixander.weightogether.domain.PendingMeasurementId
 import com.palixander.weightogether.domain.PreliminaryDecisionReadiness
+import com.palixander.weightogether.domain.isValidMeasurementComment
 import com.palixander.weightogether.domain.lifecycleAt
 import com.palixander.weightogether.ui.reference.ReferenceMetricPresentation
 import com.palixander.weightogether.ui.accounts.AccountSelectorUiState
@@ -248,6 +249,7 @@ data class MeasurementUiItem(
     val referenceAge: Int? = null,
     val hasRestoredRatingHeight: Boolean = false,
     val origin: MeasurementOrigin = MeasurementOrigin.LEGACY,
+    val comment: String? = null,
 ) {
     init {
         require(presentationKey.isNotBlank()) { "Presentation key must not be blank" }
@@ -448,6 +450,7 @@ data class MeasurementEditorState(
     val measuredAtEpochSecond: Long,
     val draft: MeasurementEditorDraft,
     val type: MeasurementUiType = MeasurementUiType.FULL,
+    val comment: String? = null,
     val sections: List<MeasurementEditorSection> = when (type) {
         MeasurementUiType.FULL -> measurementEditorSections
         MeasurementUiType.WEIGHT_ONLY -> weightOnlyEditorSections
@@ -458,7 +461,7 @@ data class MeasurementEditorState(
         get() = type == MeasurementUiType.WEIGHT_ONLY
 
     val canSave: Boolean
-        get() = !isSaving && draft.isValid
+        get() = !isSaving && draft.isValid && isValidMeasurementComment(comment)
 
     val measuredAt: Instant
         get() = Instant.ofEpochSecond(measuredAtEpochSecond)
@@ -480,6 +483,15 @@ data class PendingClearConfirmation(
 val MeasurementDeleteConfirmation.measuredAt: Instant
     get() = Instant.ofEpochSecond(measuredAtEpochSecond)
 
+/**
+ * Comment of the latest finalized measurement on the summary: its mutation target and stored
+ * comment. The summary comment editor keeps its draft and editing mode locally in the UI.
+ */
+data class SummaryCommentState(
+    val targetMeasurementId: String? = null,
+    val currentComment: String? = null,
+)
+
 data class MeasurementsUiState(
     val scrollToMeasurementId: String? = null,
     val destination: MeasurementsDestination = MeasurementsDestination.SUMMARY,
@@ -492,6 +504,7 @@ data class MeasurementsUiState(
     val deleteConfirmation: MeasurementDeleteConfirmation? = null,
     val pendingClearConfirmation: PendingClearConfirmation? = null,
     val homeKgChart: HomeKgChartUiState? = null,
+    val summaryCommentState: SummaryCommentState? = null,
     val accountSelector: AccountSelectorUiState = AccountSelectorUiState(
         accounts = emptyList(),
         selectedAccountId = null,
@@ -539,6 +552,8 @@ data class MeasurementsCallbacks(
     val onPendingClearConfirmed: () -> Unit = {},
     val onPendingClearDismissed: () -> Unit = {},
     val onHomeKgChartSeriesToggled: (seriesKey: String) -> Unit = {},
+    val onSummaryCommentSaveRequested: (String?) -> Unit = {},
+    val onEditorCommentChanged: (measurementId: String, comment: String?) -> Unit = { _, _ -> },
 ) {
     companion object {
         val None = MeasurementsCallbacks(
@@ -562,6 +577,8 @@ data class MeasurementsCallbacks(
             onPendingClearConfirmed = {},
             onPendingClearDismissed = {},
             onHomeKgChartSeriesToggled = {},
+            onSummaryCommentSaveRequested = {},
+            onEditorCommentChanged = { _, _ -> },
         )
     }
 }

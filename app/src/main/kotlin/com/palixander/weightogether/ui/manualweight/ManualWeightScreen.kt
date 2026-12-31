@@ -17,8 +17,13 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.palixander.weightogether.domain.MEASUREMENT_COMMENT_MAX_LENGTH
+import com.palixander.weightogether.domain.ManualWeightOwner
+import com.palixander.weightogether.domain.isValidMeasurementComment
+import com.palixander.weightogether.domain.normalizeMeasurementComment
 import com.palixander.weightogether.ui.components.ScaleSyncIconButton
 import com.palixander.weightogether.ui.icons.ScaleSyncIcons
 import com.palixander.weightogether.R
@@ -35,6 +40,7 @@ object ManualWeightTags {
     const val Weight = "manual-weight-input"
     const val Date = "manual-weight-date"
     const val Time = "manual-weight-time"
+    const val Comment = "manual-weight-comment"
     const val Save = "manual-weight-save"
     const val Back = "manual-weight-back"
     const val Duplicate = "manual-weight-duplicate"
@@ -46,6 +52,7 @@ object ManualWeightTags {
 fun ManualWeightScreen(
     draft: ManualWeightDraft,
     onWeightChanged: (String) -> Unit,
+    onCommentChanged: (String) -> Unit,
     onDateChanged: (LocalDate) -> Unit,
     onTimeChanged: (LocalTime) -> Unit,
     onSave: () -> Unit,
@@ -88,6 +95,29 @@ fun ManualWeightScreen(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             modifier = Modifier.fillMaxWidth().testTag(ManualWeightTags.Weight),
         )
+        if (draft.owner is ManualWeightOwner.Human) {
+            val commentInvalid = !isValidMeasurementComment(draft.comment)
+            val normalizedCommentLength = normalizeMeasurementComment(draft.comment).orEmpty().length
+            OutlinedTextField(
+                value = draft.comment,
+                onValueChange = { onCommentChanged(it) },
+                label = { Text(stringResource(R.string.manual_weight_comment)) },
+                singleLine = false,
+                maxLines = 3,
+                minLines = 1,
+                enabled = !draft.saving,
+                isError = commentInvalid,
+                supportingText = {
+                    if (commentInvalid) {
+                        FormError(stringResource(R.string.manual_weight_comment_too_long))
+                    } else {
+                        Text(stringResource(R.string.manual_weight_comment_counter, normalizedCommentLength, MEASUREMENT_COMMENT_MAX_LENGTH))
+                    }
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
+                modifier = Modifier.fillMaxWidth().testTag(ManualWeightTags.Comment),
+            )
+        }
         OutlinedButton(
             onClick = { datePickerOpen = true },
             enabled = !draft.saving,

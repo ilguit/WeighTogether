@@ -143,4 +143,61 @@ class ManualWeightStateOwnerTest {
         assertFalse(owner.draft.value!!.canSave)
         assertNotNull(owner.draft.value?.dateError)
     }
+
+    @Test fun draftCommentIsStoredAndPreserved() = runBlocking {
+        val requests = mutableListOf<ManualWeightRequest>()
+        val owner = ManualWeightStateOwner(this, { request, _ -> requests += request; ManualWeightResult.Invalid }, { _, _ -> }, clock)
+        owner.open(human, "Test")
+        owner.changeWeight("70")
+        owner.changeComment("  Тестовый комментарий\nс переносом  ")
+        owner.submit()
+        yield()
+        assertEquals("Тестовый комментарий с переносом", requests.single().comment)
+    }
+
+    @Test fun emptyCommentBecomesNull() = runBlocking {
+        val requests = mutableListOf<ManualWeightRequest>()
+        val owner = ManualWeightStateOwner(this, { request, _ -> requests += request; ManualWeightResult.Invalid }, { _, _ -> }, clock)
+        owner.open(human, "Test")
+        owner.changeWeight("70")
+        owner.changeComment("   ")
+        assertTrue(owner.draft.value!!.canSave)
+        owner.submit()
+        yield()
+        assertNull(requests.single().comment)
+    }
+
+    @Test fun commentExceedsMaxLengthIsRejected() = runBlocking {
+        val owner = ManualWeightStateOwner(this, { _, _ -> ManualWeightResult.Invalid }, { _, _ -> }, clock)
+        owner.open(human, "Test")
+        owner.changeWeight("70")
+        owner.changeComment("x".repeat(201))
+        assertFalse(owner.draft.value!!.canSave)
+    }
+
+    @Test fun petCommentIsIgnored() = runBlocking {
+        val requests = mutableListOf<ManualWeightRequest>()
+        val owner = ManualWeightStateOwner(this, { request, _ -> requests += request; ManualWeightResult.Saved("saved", request.measuredAt) }, { _, _ -> }, clock)
+        owner.open(pet, "Питомец")
+        owner.changeWeight("5")
+        owner.changeComment("Some comment")
+        owner.submit()
+        yield()
+        // The pet persistence path ignores the request comment.
+        assertEquals("Some comment", requests.single().comment)
+    }
+
+    @Test fun canSaveDependsOnCommentValidity() = runBlocking {
+        val owner = ManualWeightStateOwner(this, { _, _ -> ManualWeightResult.Invalid }, { _, _ -> }, clock)
+        owner.open(human, "Test")
+        owner.changeWeight("70")
+        // Initially no comment → canSave should be true
+        assertTrue(owner.draft.value!!.canSave)
+
+        owner.changeComment("x".repeat(201))
+        assertFalse(owner.draft.value!!.canSave)
+
+        owner.changeComment("Valid comment")
+        assertTrue(owner.draft.value!!.canSave)
+    }
 }

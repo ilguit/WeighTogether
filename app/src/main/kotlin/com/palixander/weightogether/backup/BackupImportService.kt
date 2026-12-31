@@ -23,6 +23,7 @@ import com.palixander.weightogether.core.breed.BreedCatalog
 import com.palixander.weightogether.core.breed.BreedSpecies
 import com.palixander.weightogether.core.breed.canonicalBreedId
 import com.palixander.weightogether.domain.PetSpecies
+import com.palixander.weightogether.domain.normalizeMeasurementComment
 import com.palixander.weightogether.worker.ExternalSyncOperationSerializer
 import com.google.gson.Gson
 import com.google.gson.JsonObject
@@ -841,4 +842,5 @@ private fun BackupMeasurementV1.toEntity(
     ratingHeightCm = ratingHeightCm,
     ratingHeightOrigin = ratingHeightOrigin,
     origin = origin,
+    comment = normalizeMeasurementComment(comment),
 )
