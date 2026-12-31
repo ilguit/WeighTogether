@@ -221,3 +221,21 @@ Developer: `05b07a53` — `toggleFocusModifier` перенесён до `.clicka
 - `PetMeasurementDialogUiTest.creationValidates…` и `MeasurementsShellNavigationUiTest` plural-строка — предсуществующие, вне #156 (не менялись).
 
 Итог перепроверки: фикс `05b07a53` не сломал ничего из ранее зелёного (8 новых PetHistory + unit shared), но дефект фокуса на toggle прокомментированного замера **остаётся воспроизводимым** — возвращаю developer на доработку (п.1–3 выше). Shared device-кейс с комментарием на AVD остаётся красным по строке 222 при зелёном unit.
+## Перепроверка после `8daad993` (явный `.focusable()` у toggle + семантический клик в shared-кейсе)
+
+Developer: `8daad993` — в toggle-Row между `.then(toggleFocusModifier)` и `.clickable(...)` добавлен явный `.focusable()` (focus target от `clickable` делегирован на два уровня и `FocusRequester.requestFocus()` его не находил); в новом shared-кейсе клик по тоглу заменён на `performSemanticsAction(SemanticsActions.OnClick)` (центр строки на 320dp перекрыт иконками-индикаторами), убран `assertIsFocused()` после dismiss панели (предсуществующая проблема среды AVD, как в human-кейсе `expandedTouchTarget…`), добавлены `waitForIdle`/проверка закрытия панели.
+
+Независимо перепроверено tester на эмуляторе `pixel_-_api_33_0` (API 33, ru-RU, density 420), APK из `8daad993`, точечно через `am instrument` по `emulator-5554`:
+
+| Проверка | После `05b07a53` | После `8daad993` (эта перепроверка) |
+|---|---|---|
+| `PetHistoryScreenUiTest#successfulSaveFocusesToggleForCommentedRow` | FAIL (3 прогона) | **PASS ×2** (два независимых точечных прогона, OK 1 test каждый) |
+| `successfulSaveTargetIsScrolledFocusedAndConsumedOnce` (контроль) | PASS | PASS |
+| Остальные 8 новых методов шага 6 `PetHistoryScreenUiTest` (каждый точечно) | PASS ×8 | **PASS ×8** |
+| **Итого новые тесты шага 6** | 8/9 | **9/9 PASS** |
+| `HistoryIndicatorsDeviceTest#commentedPetMeasurement…` (точечно) | FAIL (строка 222, not displayed) | **PASS (OK 1 test)** |
+| `HistoryIndicatorsDeviceTest` класс целиком | 5 run / 4 fail | 5 run / **3 fail** — только предсуществующие средовые AVD: `originAndEditMatrix…` (83.43 vs 88.76dp), `indicatorsFollowWeight…` (4.0 vs 4.19dp), `expandedTouchTarget…` (Focused после dismiss). Плюс новый кейс теперь зелёный и так |
+
+Вывод: дефект восстановления фокуса на toggle прокомментированного замера **исправлен и независимо подтверждён** (явный `.focusable()` перед `clickable` — причина действительно была в делегированном focus target). Регрессий от фикса нет: контроль фокуса без комментария и остальные новые тесты по-прежнему зелёные.
+
+Остаточные падения на AVD (все предсуществующие, к #156 не относятся): 3 кейса `HistoryIndicatorsDeviceTest` выше; класс `PetHistoryScreenUiTest` целиком на этом AVD по-прежнему имеет массовые средовые падения (double `setContent`, узлы LazyColumn вне вьюпорта, chart/reference not displayed) — точечно новые тесты шага 6 при этом 9/9 PASS; `PetMeasurementDialogUiTest.creationValidates…`; plural-строка `MeasurementsShellNavigationUiTest` (#63). JVM-база без изменений (1286 тестов / 24 известных падения, отчёт developer; в этой перепроверке JVM не перезапускался — менялись только `PetProfileScreen.kt` (focusable) и shared-тест, покрытие JVM-тестами не затронуто).
