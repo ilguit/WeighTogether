@@ -40,6 +40,7 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -236,6 +237,62 @@ class PetHistoryScreenUiTest {
         ).assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
         composeRule.onNodeWithTag(PetProfileScreenTestTags.WeightInput).performTextInput("4,125")
         composeRule.onNodeWithTag(PetProfileScreenTestTags.WeightSave).assertIsEnabled()
+    }
+
+    @Test fun weightEditorCommentKeepsRawInputValidatesLimitAndSavesOnCommentChange() {
+        var comment by mutableStateOf("")
+        var saved = 0
+        var screenState by mutableStateOf(
+            state(PetHistoryContent.Empty).copy(
+                weightEditor = com.palixander.weightogether.ui.profiles.PetWeightEditorState(
+                    measurementId = "one",
+                    petName = "Барсик",
+                    measuredAtText = "5 сентября 2026, 18:24",
+                    originalWeightKg = 4.12,
+                    weightInput = "4,12",
+                ),
+            ),
+        )
+        composeRule.setContent {
+            val editor = screenState.weightEditor
+            PetProfileScreen(
+                state = screenState.copy(weightEditor = editor?.copy(commentInput = comment)),
+                callbacks = callbacks().copy(
+                    changeEditedComment = { comment = it },
+                    saveEditedWeight = {
+                        saved++
+                        screenState = screenState.copy(weightEditor = null)
+                    },
+                ),
+                contentPadding = PaddingValues(),
+                onStartMeasurement = {},
+            )
+        }
+
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.WeightComment)
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.WeightSave).assertIsNotEnabled()
+        composeRule.onNodeWithText("0/200", useUnmergedTree = true).assertExists()
+
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.WeightComment).performTextInput("a   b")
+        composeRule.runOnIdle { assertEquals("a   b", comment) }
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.WeightComment).assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("a   b")),
+        )
+        composeRule.onNodeWithText("3/200", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.WeightSave).assertIsEnabled()
+
+        composeRule.runOnIdle { comment = "x".repeat(201) }
+        composeRule.onNodeWithText("Комментарий длиннее 200 символов", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("201/200", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.WeightSave).assertIsNotEnabled()
+
+        composeRule.runOnIdle { comment = "  a   b  " }
+        composeRule.onNodeWithText("Комментарий длиннее 200 символов", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.WeightSave).performScrollTo().assertIsEnabled().performClick()
+        composeRule.runOnIdle { assertEquals(1, saved) }
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.WeightEditor).assertDoesNotExist()
     }
 
     @Test fun emptyHistoryOffersManualWeightForItsPet() {

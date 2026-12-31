@@ -1,6 +1,8 @@
 package com.palixander.weightogether.ui.profiles
 
 import com.palixander.weightogether.domain.MeasurementOrigin
+import com.palixander.weightogether.domain.isValidMeasurementComment
+import com.palixander.weightogether.domain.normalizeMeasurementComment
 import com.palixander.weightogether.ui.text.UiText
 import com.palixander.weightogether.ui.text.uiText
 import com.palixander.weightogether.R
@@ -61,6 +63,7 @@ data class PetHistoryMeasurementUi(
     val weightText: String,
     val origin: MeasurementOrigin = MeasurementOrigin.LEGACY,
     val isManuallyEdited: Boolean = false,
+    val comment: String? = null,
 )
 
 data class PetHistoryDeleteConfirmation(
@@ -526,6 +529,7 @@ data class PetHistoryCallbacks(
     val changeEditedWeight: (String) -> Unit = {},
     val saveEditedWeight: () -> Unit = {},
     val dismissWeightEditor: () -> Unit = {},
+    val changeEditedComment: (String) -> Unit = {},
 )
 
 data class PetWeightEditorState(
@@ -537,12 +541,18 @@ data class PetWeightEditorState(
     val isSaving: Boolean = false,
     val saveError: UiText? = null,
     val isUnavailable: Boolean = false,
+    val commentInput: String = "",
+    val originalComment: String? = null,
 ) {
     val parsedWeightKg: Double?
         get() = parsePetWeightInput(weightInput)
+    val weightChanged: Boolean
+        get() = parsedWeightKg?.let { canonicalPetWeight(it) != canonicalPetWeight(originalWeightKg) } ?: false
+    val commentChanged: Boolean
+        get() = normalizeMeasurementComment(commentInput) != originalComment
     val canSave: Boolean
         get() = !isSaving && !isUnavailable && parsedWeightKg != null &&
-            canonicalPetWeight(parsedWeightKg!!) != canonicalPetWeight(originalWeightKg)
+            isValidMeasurementComment(commentInput) && (weightChanged || commentChanged)
 }
 
 internal fun canonicalPetWeight(weightKg: Double): String = java.math.BigDecimal.valueOf(weightKg)
@@ -587,6 +597,7 @@ internal fun petHistoryPresentation(
             origin = measurement.origin,
             isManuallyEdited = measurement.isManuallyEdited,
             weightText = formatChartCurrentValue(measurement.petWeightKg, PetWeightChartMetric, locale),
+            comment = measurement.comment,
         )
     }
     val content = when (rows.size) {

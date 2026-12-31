@@ -43,12 +43,16 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.palixander.weightogether.charts.ChartRangePreset
 import com.palixander.weightogether.PetBreedCatalog
+import com.palixander.weightogether.domain.MEASUREMENT_COMMENT_MAX_LENGTH
 import com.palixander.weightogether.domain.Pet
+import com.palixander.weightogether.domain.isValidMeasurementComment
+import com.palixander.weightogether.domain.normalizeMeasurementComment
 import com.palixander.weightogether.ui.components.ScaleSyncSurface
 import com.palixander.weightogether.ui.components.ScaleSyncIconButton
 import com.palixander.weightogether.ui.components.ProfileAvatar
@@ -90,6 +94,7 @@ object PetProfileScreenTestTags {
     const val WeightBack = "pet-weight-editor-back"
     const val WeightUnavailable = "pet-weight-editor-unavailable"
     const val WeightError = "pet-weight-editor-error"
+    const val WeightComment = "pet-weight-editor-comment"
     fun preset(preset: ChartRangePreset) = "pet-history-period-${preset.name.lowercase()}"
 }
 
@@ -351,6 +356,37 @@ private fun PetWeightEditorScreen(
                     }
                 } else null,
                 modifier = Modifier.fillMaxWidth().testTag(PetProfileScreenTestTags.WeightInput),
+            )
+        }
+        item {
+            val commentInvalid = !isValidMeasurementComment(editor.commentInput)
+            val normalizedCommentLength = normalizeMeasurementComment(editor.commentInput).orEmpty().length
+            OutlinedTextField(
+                value = editor.commentInput,
+                onValueChange = callbacks.changeEditedComment,
+                enabled = !editor.isSaving && !editor.isUnavailable,
+                minLines = 1,
+                maxLines = 3,
+                label = { Text(stringResource(R.string.measurement_comment_label)) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
+                isError = commentInvalid,
+                supportingText = {
+                    Text(
+                        text = stringResource(
+                            R.string.measurement_comment_counter,
+                            normalizedCommentLength,
+                            MEASUREMENT_COMMENT_MAX_LENGTH,
+                        ),
+                    )
+                    if (commentInvalid) {
+                        Text(
+                            text = stringResource(R.string.measurement_comment_too_long),
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().testTag(PetProfileScreenTestTags.WeightComment),
             )
         }
         item {
