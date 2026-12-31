@@ -12,6 +12,7 @@ import com.palixander.weightogether.domain.PetId
 import com.palixander.weightogether.domain.PetMeasurement
 import com.palixander.weightogether.domain.PetRepository
 import com.palixander.weightogether.domain.PetMeasurementNotFoundException
+import com.palixander.weightogether.domain.normalizeMeasurementComment
 import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneId
@@ -147,6 +148,7 @@ class PetHistoryStateOwner(
         changeEditedWeight = ::changeEditedWeight,
         saveEditedWeight = ::saveEditedWeight,
         dismissWeightEditor = ::dismissWeightEditor,
+        changeEditedComment = ::changeEditedComment,
     )
 
     fun editMeasurement(measurementId: String) {
@@ -162,6 +164,8 @@ class PetHistoryStateOwner(
                     measuredAtText = measurement.measuredAtText,
                     originalWeightKg = measurement.weightKg,
                     weightInput = canonicalPetWeight(measurement.weightKg),
+                    commentInput = measurement.comment.orEmpty(),
+                    originalComment = measurement.comment,
                 ),
             )
         }
@@ -175,15 +179,36 @@ class PetHistoryStateOwner(
         }
     }
 
+    fun changeEditedComment(value: String) {
+        interaction.update { current ->
+            val editor = current.weightEditor
+            if (editor == null || editor.isSaving) current
+            else current.copy(weightEditor = editor.copy(commentInput = value, saveError = null))
+        }
+    }
+
     fun saveEditedWeight() {
         val current = interaction.value
         val editor = current.weightEditor ?: return
-        val weight = editor.parsedWeightKg ?: return
         if (!editor.canSave) return
+        val weight = requireNotNull(editor.parsedWeightKg)
+        val weightChanged = editor.weightChanged
+        val normalizedComment = normalizeMeasurementComment(editor.commentInput)
         val saving = editor.copy(isSaving = true, saveError = null)
         interaction.value = current.copy(weightEditor = saving)
         ownerScope.launch {
-            runCatching { repository.updateMeasurementWeight(current.petId, editor.measurementId, weight) }
+            runCatching {
+                if (weightChanged) {
+                    repository.updateMeasurementWeight(
+                        current.petId,
+                        editor.measurementId,
+                        weight,
+                        normalizedComment,
+                    )
+                } else {
+                    repository.updateMeasurementComment(current.petId, editor.measurementId, normalizedComment)
+                }
+            }
                 .onSuccess {
                     interaction.update { latest ->
                         if (latest.petId == current.petId && latest.weightEditor == saving) {

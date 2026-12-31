@@ -21,7 +21,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.palixander.weightogether.domain.MEASUREMENT_COMMENT_MAX_LENGTH
-import com.palixander.weightogether.domain.ManualWeightOwner
 import com.palixander.weightogether.domain.isValidMeasurementComment
 import com.palixander.weightogether.domain.normalizeMeasurementComment
 import com.palixander.weightogether.ui.components.ScaleSyncIconButton
@@ -95,29 +94,27 @@ fun ManualWeightScreen(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             modifier = Modifier.fillMaxWidth().testTag(ManualWeightTags.Weight),
         )
-        if (draft.owner is ManualWeightOwner.Human) {
-            val commentInvalid = !isValidMeasurementComment(draft.comment)
-            val normalizedCommentLength = normalizeMeasurementComment(draft.comment).orEmpty().length
-            OutlinedTextField(
-                value = draft.comment,
-                onValueChange = { onCommentChanged(it) },
-                label = { Text(stringResource(R.string.manual_weight_comment)) },
-                singleLine = false,
-                maxLines = 3,
-                minLines = 1,
-                enabled = !draft.saving,
-                isError = commentInvalid,
-                supportingText = {
-                    if (commentInvalid) {
-                        FormError(stringResource(R.string.manual_weight_comment_too_long))
-                    } else {
-                        Text(stringResource(R.string.manual_weight_comment_counter, normalizedCommentLength, MEASUREMENT_COMMENT_MAX_LENGTH))
-                    }
-                },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
-                modifier = Modifier.fillMaxWidth().testTag(ManualWeightTags.Comment),
-            )
-        }
+        val commentInvalid = !isValidMeasurementComment(draft.comment)
+        val normalizedCommentLength = normalizeMeasurementComment(draft.comment).orEmpty().length
+        OutlinedTextField(
+            value = draft.comment,
+            onValueChange = { onCommentChanged(it) },
+            label = { Text(stringResource(R.string.manual_weight_comment)) },
+            singleLine = false,
+            maxLines = 3,
+            minLines = 1,
+            enabled = !draft.saving,
+            isError = commentInvalid,
+            supportingText = {
+                if (commentInvalid) {
+                    FormError(stringResource(R.string.manual_weight_comment_too_long))
+                } else {
+                    Text(stringResource(R.string.manual_weight_comment_counter, normalizedCommentLength, MEASUREMENT_COMMENT_MAX_LENGTH))
+                }
+            },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
+            modifier = Modifier.fillMaxWidth().testTag(ManualWeightTags.Comment),
+        )
         OutlinedButton(
             onClick = { datePickerOpen = true },
             enabled = !draft.saving,

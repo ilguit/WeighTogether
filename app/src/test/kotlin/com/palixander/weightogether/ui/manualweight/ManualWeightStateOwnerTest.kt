@@ -175,16 +175,32 @@ class ManualWeightStateOwnerTest {
         assertFalse(owner.draft.value!!.canSave)
     }
 
-    @Test fun petCommentIsIgnored() = runBlocking {
+    @Test fun petCommentIsPreservedAndNormalized() = runBlocking {
         val requests = mutableListOf<ManualWeightRequest>()
         val owner = ManualWeightStateOwner(this, { request, _ -> requests += request; ManualWeightResult.Saved("saved", request.measuredAt) }, { _, _ -> }, clock)
         owner.open(pet, "Питомец")
         owner.changeWeight("5")
-        owner.changeComment("Some comment")
+        owner.changeComment("  Some comment\nwith a line  ")
         owner.submit()
         yield()
-        // The pet persistence path ignores the request comment.
-        assertEquals("Some comment", requests.single().comment)
+        assertEquals("Some comment with a line", requests.single().comment)
+    }
+
+    @Test fun petCommentExceedingMaxLengthIsRejected() = runBlocking {
+        val requests = mutableListOf<ManualWeightRequest>()
+        val owner = ManualWeightStateOwner(this, { request, _ -> requests += request; ManualWeightResult.Invalid }, { _, _ -> }, clock)
+        owner.open(pet, "Питомец")
+        owner.changeWeight("5")
+        owner.changeComment("x".repeat(201))
+        assertFalse(owner.draft.value!!.canSave)
+        owner.submit()
+        yield()
+        assertTrue(requests.isEmpty())
+        owner.changeComment("   ")
+        assertTrue(owner.draft.value!!.canSave)
+        owner.submit()
+        yield()
+        assertNull(requests.single().comment)
     }
 
     @Test fun canSaveDependsOnCommentValidity() = runBlocking {

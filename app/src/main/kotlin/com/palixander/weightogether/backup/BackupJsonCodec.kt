@@ -33,6 +33,9 @@ class BackupJsonCodec(
         if (document.schemaVersion < BACKUP_SCHEMA_VERSION_V10) {
             root.getAsJsonArray("measurements").forEach { it.asJsonObject.remove("comment") }
         }
+        if (document.schemaVersion < BACKUP_SCHEMA_VERSION_V11) {
+            root.getAsJsonArray("petMeasurements").forEach { it.asJsonObject.remove("comment") }
+        }
         if (document.schemaVersion < BACKUP_SCHEMA_VERSION_V5) {
             root.getAsJsonArray("measurements").forEach { it.asJsonObject.remove("origin") }
             root.getAsJsonArray("petMeasurements").forEach { it.asJsonObject.remove("origin") }
@@ -197,6 +200,7 @@ class BackupJsonCodec(
                 val path = "$.petMeasurements[$index]"
                 element.requiredObject(path).apply {
                     requireKeys(path, when {
+                        version >= BACKUP_SCHEMA_VERSION_V11 -> PET_MEASUREMENT_KEYS + setOf("origin", "isManuallyEdited", "comment")
                         version >= BACKUP_SCHEMA_VERSION_V6 -> PET_MEASUREMENT_KEYS + setOf("origin", "isManuallyEdited")
                         version >= BACKUP_SCHEMA_VERSION_V5 -> PET_MEASUREMENT_KEYS + "origin"
                         else -> PET_MEASUREMENT_KEYS
@@ -210,6 +214,7 @@ class BackupJsonCodec(
                         requireNumbers(path, setOf("firstWeightKg", "secondWeightKg"))
                     }
                     if (version >= BACKUP_SCHEMA_VERSION_V6) requireBooleans(path, setOf("isManuallyEdited"))
+                    if (version >= BACKUP_SCHEMA_VERSION_V11) requireNullableStrings(path, setOf("comment"))
                 }
             }
         }
@@ -382,6 +387,12 @@ class BackupJsonCodec(
             if (document.schemaVersion < BACKUP_SCHEMA_VERSION_V6) {
                 invalidUnless(!measurement.isManuallyEdited, "$path.isManuallyEdited", "requires v6")
             }
+            if (document.schemaVersion < BACKUP_SCHEMA_VERSION_V11) {
+                invalidUnless(measurement.comment == null, "$path.comment", "requires schema v11")
+            }
+            measurement.comment?.let {
+                invalidUnless(isValidMeasurementComment(it), "$path.comment", "must be at most $MEASUREMENT_COMMENT_MAX_LENGTH characters")
+            }
             if (measurement.petId !in petIds) throw BackupException.MissingPet(measurement.petId)
             invalidUnless(measurement.id.isNotBlank(), "$path.id", "must not be blank")
             invalidUnless(measurement.petId.isNotBlank(), "$path.petId", "must not be blank")
@@ -390,7 +401,7 @@ class BackupJsonCodec(
                     measurement.id, com.palixander.weightogether.domain.PetId(measurement.petId),
                     java.time.Instant.ofEpochSecond(measurement.measuredAtEpochSecond),
                     measurement.firstWeightKg, measurement.secondWeightKg, measurement.petWeightKg,
-                    measurement.origin, measurement.isManuallyEdited,
+                    measurement.origin, measurement.isManuallyEdited, measurement.comment,
                 )
             }.isSuccess
             invalidUnless(valid, path, "invalid pet weight or source readings")
@@ -563,6 +574,7 @@ class BackupJsonCodec(
             BACKUP_SCHEMA_VERSION_V8,
             BACKUP_SCHEMA_VERSION_V9,
             BACKUP_SCHEMA_VERSION_V10,
+            BACKUP_SCHEMA_VERSION_V11,
         )
     }
 }

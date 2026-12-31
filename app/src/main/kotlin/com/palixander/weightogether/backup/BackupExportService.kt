@@ -123,7 +123,7 @@ private fun PetEntity.toBackup() = BackupPetV2(
 )
 
 private fun PetMeasurementEntity.toBackup() = BackupPetMeasurementV2(
-    id, petId, measuredAtEpochSecond, firstWeightKg, secondWeightKg, petWeightKg, origin, isManuallyEdited,
+    id, petId, measuredAtEpochSecond, firstWeightKg, secondWeightKg, petWeightKg, origin, isManuallyEdited, comment,
 )
 
 private fun AccountEntity.toBackup() = BackupAccountV1(

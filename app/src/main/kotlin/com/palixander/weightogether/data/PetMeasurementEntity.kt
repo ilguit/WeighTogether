@@ -33,6 +33,7 @@ data class PetMeasurementEntity(
     val origin: MeasurementOrigin = MeasurementOrigin.LEGACY,
     @ColumnInfo(defaultValue = "0")
     val isManuallyEdited: Boolean = false,
+    val comment: String? = null,
 ) {
     fun toDomain(): PetMeasurement = PetMeasurement(
         id = id,
@@ -43,5 +44,6 @@ data class PetMeasurementEntity(
         petWeightKg = petWeightKg,
         origin = origin,
         isManuallyEdited = isManuallyEdited,
+        comment = comment,
     )
 }

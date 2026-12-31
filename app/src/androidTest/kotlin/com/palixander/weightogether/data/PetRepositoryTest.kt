@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.palixander.weightogether.domain.NewPet
+import com.palixander.weightogether.domain.PetMeasurement
 import com.palixander.weightogether.domain.BreedId
 import com.palixander.weightogether.domain.PartialBirthDate
 import com.palixander.weightogether.domain.PetSex
@@ -17,17 +18,22 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.Year
 import java.time.YearMonth
+import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -53,7 +59,12 @@ class PetRepositoryTest {
     fun heightUpdatesPersistWithoutChangingWeightHistory() = runBlocking {
         val repository = RoomPetRepository(database)
         val pet = repository.createPet(NewPet("Cat", PetSpecies.CAT, heightCm = 25.5))
-        val measurement = repository.recordCompletedMeasurement(pet.id, Instant.now(), 70.0, 74.0)
+        val measurement = repository.recordCompletedMeasurement(
+            pet.id,
+            Instant.now().truncatedTo(ChronoUnit.SECONDS),
+            70.0,
+            74.0,
+        )
         assertEquals(25.5, repository.observePets().first().single().pet.heightCm!!, 0.0)
         val update = PetUpdate(pet.id, "Cat", PetSpecies.CAT, heightCm = 30.0)
         repository.updatePet(update)
@@ -175,15 +186,19 @@ class PetRepositoryTest {
             newId = { ids.removeFirst() },
         )
         val pet = repository.createPet(NewPet("Луна", PetSpecies.DOG))
-        val emissions = async(start = CoroutineStart.UNDISPATCHED) {
-            repository.observeMeasurements(pet.id).take(2).toList()
+        val emissions = Channel<List<PetMeasurement>>(Channel.BUFFERED)
+        val collector = async(start = CoroutineStart.UNDISPATCHED) {
+            repository.observeMeasurements(pet.id).take(2).collect { emissions.send(it) }
         }
+
+        val first = withTimeout(5_000) { emissions.receive() }
+        assertEquals(emptyList<Any>(), first)
 
         repository.recordCompletedMeasurement(pet.id, Instant.ofEpochSecond(10), 70.0, 74.0)
 
-        val history = emissions.await()
-        assertEquals(emptyList<Any>(), history.first())
-        assertEquals(listOf("measurement"), history.last().map { it.id })
+        val second = withTimeout(5_000) { emissions.receive() }
+        assertEquals(listOf("measurement"), second.map { it.id })
+        collector.await()
     }
 
     @Test
@@ -477,6 +492,82 @@ class PetRepositoryTest {
         assertThrows(PetNotFoundException::class.java) {
             runBlocking { repository.deletePet(pet.id) }
         }
+    }
+
+    @Test
+    fun petMeasurementsStoreEditAndClearCommentsWithoutEditingScaleRows() = runBlocking<Unit> {
+        val ids = ArrayDeque(listOf("pet", "scale", "manual"))
+        val repository = RoomPetRepository(
+            database = database,
+            now = { Instant.EPOCH },
+            newId = { ids.removeFirst() },
+        )
+        val pet = repository.createPet(NewPet("Луна", PetSpecies.DOG))
+        val recorded = repository.recordCompletedMeasurement(
+            petId = pet.id,
+            measuredAt = Instant.ofEpochSecond(10),
+            firstWeightKg = 70.0,
+            secondWeightKg = 74.0,
+            comment = "  Evening\n after   walk  ",
+        )
+        assertEquals("Evening after walk", recorded.comment)
+        assertEquals("Evening after walk", repository.observeMeasurements(pet.id).first().single().comment)
+        assertFalse(recorded.isManuallyEdited)
+
+        val noted = repository.updateMeasurementComment(pet.id, recorded.id, "  Repeat\n weigh  ")
+        assertEquals("Repeat weigh", noted.comment)
+        assertFalse(noted.isManuallyEdited)
+        assertEquals(74.0, noted.secondWeightKg!!, 0.0)
+        assertEquals(noted, repository.updateMeasurementComment(pet.id, recorded.id, "Repeat weigh"))
+
+        val edited = repository.updateMeasurementWeight(pet.id, recorded.id, 4.5, "  After   trim  ")
+        assertEquals(4.5, edited.petWeightKg, 0.0)
+        assertEquals("After trim", edited.comment)
+        assertTrue(edited.isManuallyEdited)
+
+        val cleared = repository.updateMeasurementComment(pet.id, recorded.id, "   ")
+        assertNull(cleared.comment)
+        assertTrue(cleared.isManuallyEdited)
+    }
+
+    @Test
+    fun petMeasurementCommentValidationAndOwnershipAreEnforced() = runBlocking<Unit> {
+        val ids = ArrayDeque(listOf("pet", "other-pet", "measurement"))
+        val repository = RoomPetRepository(
+            database = database,
+            now = { Instant.EPOCH },
+            newId = { ids.removeFirst() },
+        )
+        val pet = repository.createPet(NewPet("Луна", PetSpecies.DOG))
+        val other = repository.createPet(NewPet("Барсик", PetSpecies.CAT))
+        val measurement = repository.recordCompletedMeasurement(pet.id, Instant.EPOCH, 70.0, 74.0)
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.recordCompletedMeasurement(pet.id, Instant.EPOCH, 70.0, 74.0, "x".repeat(201))
+            }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.updateMeasurementComment(pet.id, measurement.id, "x".repeat(201))
+            }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.updateMeasurementWeight(pet.id, measurement.id, 4.0, "x".repeat(201))
+            }
+        }
+        assertThrows(PetMeasurementNotFoundException::class.java) {
+            runBlocking {
+                repository.updateMeasurementComment(pet.id, "missing", "note")
+            }
+        }
+        assertThrows(PetMeasurementNotFoundException::class.java) {
+            runBlocking {
+                repository.updateMeasurementComment(other.id, measurement.id, "note")
+            }
+        }
+        assertNull(database.petDao().getMeasurement(measurement.id)!!.comment)
     }
 }
 

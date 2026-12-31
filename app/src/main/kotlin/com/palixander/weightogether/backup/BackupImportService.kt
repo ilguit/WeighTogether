@@ -767,7 +767,7 @@ private fun BackupDocumentV1.toSnapshot(
     },
     petMeasurements = petMeasurements.map {
         PetMeasurementEntity(it.id, it.petId, it.measuredAtEpochSecond, it.firstWeightKg, it.secondWeightKg,
-            it.petWeightKg, it.origin, it.isManuallyEdited)
+            it.petWeightKg, it.origin, it.isManuallyEdited, normalizeMeasurementComment(it.comment))
     },
     reminderSchedules = reminderSchedules.map {
         WeighingReminderScheduleEntity(

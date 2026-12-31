@@ -10,6 +10,7 @@ import com.palixander.weightogether.domain.PetSpecies
 import com.palixander.weightogether.domain.PetSex
 import com.palixander.weightogether.domain.reference.DogAdultWeightCategory
 import com.palixander.weightogether.domain.WeighingReminderImportance
+import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -174,6 +175,92 @@ class BackupJsonCodecTest {
         }
         assertThrows(BackupException.Invalid::class.java) {
             codec.decode(encoded.replace(",\"comment\":null", ""))
+        }
+    }
+
+    @Test
+    fun petMeasurementCommentRoundTripsInV11AndIsNullable() {
+        val pet = BackupPetV2("p", "Cat", "cat", PetSpecies.CAT, 1, 2)
+        val commented = document().copy(
+            pets = listOf(pet),
+            petMeasurements = listOf(BackupPetMeasurementV2("pm", "p", 3, 70.0, 74.0, 4.0, comment = "Утреннее взвешивание")),
+        )
+
+        val encoded = codec.encode(commented)
+        val petMeasurementJson = JsonParser.parseString(encoded).asJsonObject
+            .getAsJsonArray("petMeasurements").single().asJsonObject
+
+        assertTrue(petMeasurementJson.has("comment"))
+        assertEquals("Утреннее взвешивание", petMeasurementJson.get("comment").asString)
+        assertEquals(commented, codec.decode(encoded))
+
+        val withoutComment = commented.copy(
+            petMeasurements = listOf(commented.petMeasurements.single().copy(comment = null)),
+        )
+        assertTrue(
+            JsonParser.parseString(codec.encode(withoutComment)).asJsonObject
+                .getAsJsonArray("petMeasurements").single().asJsonObject.get("comment").isJsonNull,
+        )
+        assertEquals(withoutComment, codec.decode(codec.encode(withoutComment)))
+    }
+
+    @Test
+    fun legacyVersionsRejectAndOmitPetMeasurementComment() {
+        val pet = BackupPetV2("p", "Cat", "cat", PetSpecies.CAT, 1, 2)
+        val base = document().copy(pets = listOf(pet))
+        for (version in BACKUP_SCHEMA_VERSION_V2..BACKUP_SCHEMA_VERSION_V10) {
+            val legacy = base.copy(
+                schemaVersion = version,
+                petMeasurements = listOf(BackupPetMeasurementV2("pm", "p", 3, 70.0, 74.0, 4.0)),
+            )
+            val encoded = codec.encode(legacy)
+            val root = JsonParser.parseString(encoded).asJsonObject
+            val petMeasurement = root.getAsJsonArray("petMeasurements").single().asJsonObject
+
+            assertTrue(!petMeasurement.has("comment"))
+            assertEquals(null, codec.decode(encoded).petMeasurements.single().comment)
+
+            petMeasurement.addProperty("comment", "note")
+            assertThrows(BackupException.Invalid::class.java) {
+                codec.decode(root.toString())
+            }
+        }
+        assertThrows(BackupException.Invalid::class.java) {
+            codec.encode(
+                base.copy(
+                    schemaVersion = BACKUP_SCHEMA_VERSION_V10,
+                    petMeasurements = listOf(BackupPetMeasurementV2("pm", "p", 3, 70.0, 74.0, 4.0, comment = "note")),
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun petMeasurementCommentShapeAndLengthAreValidated() {
+        val pet = BackupPetV2("p", "Cat", "cat", PetSpecies.CAT, 1, 2)
+        fun doc(comment: String?) = document().copy(
+            pets = listOf(pet),
+            petMeasurements = listOf(BackupPetMeasurementV2("pm", "p", 3, 70.0, 74.0, 4.0, comment = comment)),
+        )
+        val base = doc("x".repeat(MEASUREMENT_COMMENT_MAX_LENGTH))
+        assertEquals(base, codec.decode(codec.encode(base)))
+
+        val overlong = "x".repeat(MEASUREMENT_COMMENT_MAX_LENGTH + 1)
+        assertThrows(BackupException.Invalid::class.java) { codec.encode(doc(overlong)) }
+
+        fun mutate(transform: (JsonObject) -> Unit): String {
+            val root = JsonParser.parseString(codec.encode(doc(null))).asJsonObject
+            transform(root.getAsJsonArray("petMeasurements").single().asJsonObject)
+            return root.toString()
+        }
+        assertThrows(BackupException.Invalid::class.java) {
+            codec.decode(mutate { it.addProperty("comment", overlong) })
+        }
+        assertThrows(BackupException.Invalid::class.java) {
+            codec.decode(mutate { it.addProperty("comment", 123) })
+        }
+        assertThrows(BackupException.Invalid::class.java) {
+            codec.decode(mutate { it.remove("comment") })
         }
     }
 
@@ -496,6 +583,7 @@ class BackupJsonCodecTest {
             root.getAsJsonArray("pets").forEach { it.asJsonObject.remove("heightCm") }
             root.getAsJsonArray("petMeasurements").forEach { element ->
                 element.asJsonObject.remove("isManuallyEdited")
+                if (version < BACKUP_SCHEMA_VERSION_V11) element.asJsonObject.remove("comment")
                 if (version < 5) element.asJsonObject.remove("origin")
             }
             if (version < 4) {

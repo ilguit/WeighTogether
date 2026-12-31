@@ -22,11 +22,19 @@ interface PetRepository {
 
     suspend fun deleteMeasurement(petId: PetId, measurementId: String)
 
-    /** Updates only the selected measurement's final weight and permanently marks it as edited. */
+    /** Updates only the selected measurement's final weight and comment and permanently marks it as edited. */
     suspend fun updateMeasurementWeight(
         petId: PetId,
         measurementId: String,
         petWeightKg: Double,
+        comment: String? = null,
+    ): PetMeasurement
+
+    /** Updates only the selected measurement's note without marking it as manually edited. */
+    suspend fun updateMeasurementComment(
+        petId: PetId,
+        measurementId: String,
+        comment: String?,
     ): PetMeasurement
 
     /** Atomically persists both stable scale readings and marks the pet as updated. */
@@ -35,6 +43,7 @@ interface PetRepository {
         measuredAt: Instant,
         firstWeightKg: Double,
         secondWeightKg: Double,
+        comment: String? = null,
     ): PetMeasurement
 }
 

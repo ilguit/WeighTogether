@@ -12,6 +12,7 @@ import com.palixander.weightogether.domain.Pet
 import com.palixander.weightogether.domain.PetDeletionPreview
 import com.palixander.weightogether.domain.PetId
 import com.palixander.weightogether.domain.PetMeasurement
+import com.palixander.weightogether.domain.PetMeasurementNotFoundException
 import com.palixander.weightogether.domain.PetRepository
 import com.palixander.weightogether.domain.PartialBirthDate
 import com.palixander.weightogether.domain.PetSex
@@ -568,7 +569,7 @@ class PetHistoryStateOwnerTest {
         val repository = FakeRepository(
             pets = mapOf(luna.id to luna),
             histories = mapOf(luna.id to history),
-            updateWeightBlock = { _, id, weight ->
+            updateWeightBlock = { _, id, weight, _ ->
                 calls++
                 saveStarted.complete(Unit)
                 releaseSave.await()
@@ -602,6 +603,329 @@ class PetHistoryStateOwnerTest {
         assertEquals("one", owner.uiState.value.scrollToMeasurementId)
         assertEquals(4.125, owner.uiState.value.measurements.single().weightKg, 0.0)
         collector.cancelAndJoin()
+        scope.cancel()
+    }
+
+    @Test
+    fun `presentation carries measurement comment`() {
+        val range = ChartDateRange(LocalDate.of(2026, 3, 1), LocalDate.of(2026, 3, 31))
+        val (content, _) = petHistoryPresentation(
+            listOf(
+                measurement("noted", luna.id, "2026-03-20T10:00:00Z", 4.25, comment = "после прогулки"),
+                measurement("plain", luna.id, "2026-03-19T10:00:00Z", 4.0),
+            ),
+            range,
+            ZoneOffset.UTC,
+            Locale.US,
+        )
+
+        val rows = (content as PetHistoryContent.Multiple).measurements
+        assertEquals("после прогулки", rows.first { it.id == "noted" }.comment)
+        assertNull(rows.first { it.id == "plain" }.comment)
+    }
+
+    @Test
+    fun `editing a measurement prefills its stored comment`() = runBlocking {
+        val noted = measurement("one", luna.id, "2026-03-20T10:00:00Z", 4.12, comment = "старая заметка")
+        val plain = measurement("two", luna.id, "2026-03-19T10:00:00Z", 4.1)
+        val history = MutableStateFlow(listOf(noted, plain))
+        val scope = testScope()
+        val owner = PetHistoryStateOwner(
+            luna.id,
+            FakeRepository(pets = mapOf(luna.id to luna), histories = mapOf(luna.id to history)),
+            scope,
+            clock,
+            zone,
+            Locale.US,
+        )
+        scope.launch { owner.uiState.collect() }
+        yield()
+
+        owner.editMeasurement("one")
+        val notedEditor = owner.uiState.value.weightEditor!!
+        assertEquals("старая заметка", notedEditor.commentInput)
+        assertEquals("старая заметка", notedEditor.originalComment)
+        assertFalse(notedEditor.canSave)
+
+        owner.editMeasurement("two")
+        val plainEditor = owner.uiState.value.weightEditor!!
+        assertEquals("", plainEditor.commentInput)
+        assertNull(plainEditor.originalComment)
+        assertFalse(plainEditor.canSave)
+        scope.cancel()
+    }
+
+    @Test
+    fun `comment only save updates comment without marking measurement edited`() = runBlocking {
+        val original = measurement("one", luna.id, "2026-03-20T10:00:00Z", 4.12, comment = "старая заметка")
+        val history = MutableStateFlow(listOf(original))
+        val repository = FakeRepository(
+            pets = mapOf(luna.id to luna),
+            histories = mapOf(luna.id to history),
+            updateCommentBlock = { _, id, comment ->
+                original.copy(id = id, comment = comment).also { history.value = listOf(it) }
+            },
+        )
+        val scope = testScope()
+        val owner = PetHistoryStateOwner(luna.id, repository, scope, clock, zone, Locale.US)
+        scope.launch { owner.uiState.collect() }
+        yield()
+
+        owner.editMeasurement("one")
+        owner.changeEditedComment("  новая   заметка ")
+        assertEquals("  новая   заметка ", owner.uiState.value.weightEditor?.commentInput)
+        assertTrue(owner.uiState.value.weightEditor!!.canSave)
+        owner.saveEditedWeight()
+        yield()
+        yield()
+
+        assertTrue(repository.weightUpdateCalls.isEmpty())
+        assertEquals(
+            listOf(CommentUpdateCall(luna.id, "one", "новая заметка")),
+            repository.commentUpdateCalls,
+        )
+        assertNull(owner.uiState.value.weightEditor)
+        assertEquals("one", owner.uiState.value.scrollToMeasurementId)
+        val row = owner.uiState.value.measurements.single()
+        assertEquals("новая заметка", row.comment)
+        assertFalse(row.isManuallyEdited)
+        scope.cancel()
+    }
+
+    @Test
+    fun `weight and comment save sends both to weight update`() = runBlocking {
+        val original = measurement("one", luna.id, "2026-03-20T10:00:00Z", 4.12, comment = "старая заметка")
+        val history = MutableStateFlow(listOf(original))
+        val repository = FakeRepository(
+            pets = mapOf(luna.id to luna),
+            histories = mapOf(luna.id to history),
+            updateWeightBlock = { _, id, weight, comment ->
+                original.copy(id = id, petWeightKg = weight, isManuallyEdited = true, comment = comment)
+                    .also { history.value = listOf(it) }
+            },
+        )
+        val scope = testScope()
+        val owner = PetHistoryStateOwner(luna.id, repository, scope, clock, zone, Locale.US)
+        scope.launch { owner.uiState.collect() }
+        yield()
+
+        owner.editMeasurement("one")
+        owner.changeEditedWeight("4,125")
+        owner.changeEditedComment("  новое   значение ")
+        owner.saveEditedWeight()
+        yield()
+        yield()
+
+        assertEquals(
+            listOf(WeightUpdateCall(luna.id, "one", 4.125, "новое значение")),
+            repository.weightUpdateCalls,
+        )
+        assertTrue(repository.commentUpdateCalls.isEmpty())
+        assertNull(owner.uiState.value.weightEditor)
+        val row = owner.uiState.value.measurements.single()
+        assertTrue(row.isManuallyEdited)
+        assertEquals("новое значение", row.comment)
+        scope.cancel()
+    }
+
+    @Test
+    fun `weight only save keeps stored comment and never calls comment update`() = runBlocking {
+        val original = measurement("one", luna.id, "2026-03-20T10:00:00Z", 4.12, comment = "старая заметка")
+        val history = MutableStateFlow(listOf(original))
+        val repository = FakeRepository(
+            pets = mapOf(luna.id to luna),
+            histories = mapOf(luna.id to history),
+            updateWeightBlock = { _, id, weight, comment ->
+                original.copy(id = id, petWeightKg = weight, isManuallyEdited = true, comment = comment)
+                    .also { history.value = listOf(it) }
+            },
+        )
+        val scope = testScope()
+        val owner = PetHistoryStateOwner(luna.id, repository, scope, clock, zone, Locale.US)
+        scope.launch { owner.uiState.collect() }
+        yield()
+
+        owner.editMeasurement("one")
+        owner.changeEditedWeight("4,125")
+        owner.saveEditedWeight()
+        yield()
+        yield()
+
+        assertEquals(
+            listOf(WeightUpdateCall(luna.id, "one", 4.125, "старая заметка")),
+            repository.weightUpdateCalls,
+        )
+        assertTrue(repository.commentUpdateCalls.isEmpty())
+        assertEquals("старая заметка", owner.uiState.value.measurements.single().comment)
+        scope.cancel()
+    }
+
+    @Test
+    fun `clearing comment saves null through comment update`() = runBlocking {
+        val original = measurement("one", luna.id, "2026-03-20T10:00:00Z", 4.12, comment = "старая заметка")
+        val history = MutableStateFlow(listOf(original))
+        val repository = FakeRepository(
+            pets = mapOf(luna.id to luna),
+            histories = mapOf(luna.id to history),
+            updateCommentBlock = { _, id, comment ->
+                original.copy(id = id, comment = comment).also { history.value = listOf(it) }
+            },
+        )
+        val scope = testScope()
+        val owner = PetHistoryStateOwner(luna.id, repository, scope, clock, zone, Locale.US)
+        scope.launch { owner.uiState.collect() }
+        yield()
+
+        owner.editMeasurement("one")
+        owner.changeEditedComment("   ")
+        assertTrue(owner.uiState.value.weightEditor!!.commentChanged)
+        assertTrue(owner.uiState.value.weightEditor!!.canSave)
+        owner.saveEditedWeight()
+        yield()
+        yield()
+
+        assertEquals(
+            listOf(CommentUpdateCall(luna.id, "one", null)),
+            repository.commentUpdateCalls,
+        )
+        assertTrue(repository.weightUpdateCalls.isEmpty())
+        assertNull(owner.uiState.value.measurements.single().comment)
+        assertFalse(owner.uiState.value.measurements.single().isManuallyEdited)
+        scope.cancel()
+    }
+
+    @Test
+    fun `unchanged editor does not save anything`() = runBlocking {
+        val original = measurement("one", luna.id, "2026-03-20T10:00:00Z", 4.12, comment = "старая заметка")
+        val history = MutableStateFlow(listOf(original))
+        val repository = FakeRepository(
+            pets = mapOf(luna.id to luna),
+            histories = mapOf(luna.id to history),
+        )
+        val scope = testScope()
+        val owner = PetHistoryStateOwner(luna.id, repository, scope, clock, zone, Locale.US)
+        scope.launch { owner.uiState.collect() }
+        yield()
+
+        owner.editMeasurement("one")
+        assertFalse(owner.uiState.value.weightEditor!!.canSave)
+        owner.saveEditedWeight()
+        yield()
+        assertTrue(repository.weightUpdateCalls.isEmpty())
+        assertTrue(repository.commentUpdateCalls.isEmpty())
+        assertTrue(owner.uiState.value.weightEditor != null)
+
+        owner.changeEditedComment("  старая   заметка ")
+        assertFalse(owner.uiState.value.weightEditor!!.commentChanged)
+        assertFalse(owner.uiState.value.weightEditor!!.canSave)
+        owner.saveEditedWeight()
+        yield()
+        assertTrue(repository.weightUpdateCalls.isEmpty())
+        assertTrue(repository.commentUpdateCalls.isEmpty())
+        scope.cancel()
+    }
+
+    @Test
+    fun `too long comment blocks save and never reaches repository`() = runBlocking {
+        val original = measurement("one", luna.id, "2026-03-20T10:00:00Z", 4.12, comment = "старая заметка")
+        val history = MutableStateFlow(listOf(original))
+        val repository = FakeRepository(
+            pets = mapOf(luna.id to luna),
+            histories = mapOf(luna.id to history),
+        )
+        val scope = testScope()
+        val owner = PetHistoryStateOwner(luna.id, repository, scope, clock, zone, Locale.US)
+        scope.launch { owner.uiState.collect() }
+        yield()
+
+        owner.editMeasurement("one")
+        owner.changeEditedComment("x".repeat(201))
+        assertFalse(owner.uiState.value.weightEditor!!.canSave)
+        owner.saveEditedWeight()
+        yield()
+        assertTrue(repository.weightUpdateCalls.isEmpty())
+        assertTrue(repository.commentUpdateCalls.isEmpty())
+        assertEquals("x".repeat(201), owner.uiState.value.weightEditor?.commentInput)
+
+        owner.changeEditedWeight("4,125")
+        assertFalse(owner.uiState.value.weightEditor!!.canSave)
+        owner.saveEditedWeight()
+        yield()
+        assertTrue(repository.weightUpdateCalls.isEmpty())
+        assertTrue(repository.commentUpdateCalls.isEmpty())
+        assertEquals("x".repeat(201), owner.uiState.value.weightEditor?.commentInput)
+        scope.cancel()
+    }
+
+    @Test
+    fun `comment save missing measurement becomes unavailable without generic error`() = runBlocking {
+        val original = measurement("one", luna.id, "2026-03-20T10:00:00Z", 4.12, comment = "старая заметка")
+        val history = MutableStateFlow(listOf(original))
+        val repository = FakeRepository(
+            pets = mapOf(luna.id to luna),
+            histories = mapOf(luna.id to history),
+            updateCommentBlock = { petId, id, _ ->
+                history.value = emptyList()
+                throw PetMeasurementNotFoundException(petId, id)
+            },
+        )
+        val scope = testScope()
+        val owner = PetHistoryStateOwner(luna.id, repository, scope, clock, zone, Locale.US)
+        scope.launch { owner.uiState.collect() }
+        yield()
+
+        owner.editMeasurement("one")
+        owner.changeEditedComment("новая заметка")
+        owner.saveEditedWeight()
+        yield()
+        yield()
+
+        val editor = owner.uiState.value.weightEditor!!
+        assertTrue(editor.isUnavailable)
+        assertFalse(editor.isSaving)
+        assertNull(editor.saveError)
+        assertEquals("новая заметка", editor.commentInput)
+        assertEquals(
+            listOf(CommentUpdateCall(luna.id, "one", "новая заметка")),
+            repository.commentUpdateCalls,
+        )
+        assertTrue(repository.weightUpdateCalls.isEmpty())
+        scope.cancel()
+    }
+
+    @Test
+    fun `comment input is blocked while saving`() = runBlocking {
+        val original = measurement("one", luna.id, "2026-03-20T10:00:00Z", 4.12)
+        val history = MutableStateFlow(listOf(original))
+        val saveStarted = CompletableDeferred<Unit>()
+        val releaseSave = CompletableDeferred<Unit>()
+        val repository = FakeRepository(
+            pets = mapOf(luna.id to luna),
+            histories = mapOf(luna.id to history),
+            updateCommentBlock = { _, id, comment ->
+                saveStarted.complete(Unit)
+                releaseSave.await()
+                original.copy(id = id, comment = comment).also { history.value = listOf(it) }
+            },
+        )
+        val scope = testScope()
+        val owner = PetHistoryStateOwner(luna.id, repository, scope, clock, zone, Locale.US)
+        scope.launch { owner.uiState.collect() }
+        yield()
+
+        owner.editMeasurement("one")
+        owner.changeEditedComment("первая")
+        owner.saveEditedWeight()
+        saveStarted.await()
+        assertTrue(owner.uiState.value.weightEditor?.isSaving == true)
+        owner.changeEditedComment("пока сохраняется")
+        yield()
+        assertEquals("первая", owner.uiState.value.weightEditor?.commentInput)
+
+        releaseSave.complete(Unit)
+        yield()
+        assertNull(owner.uiState.value.weightEditor)
+        assertEquals("первая", owner.uiState.value.measurements.single().comment)
         scope.cancel()
     }
 
@@ -1272,14 +1596,34 @@ class PetHistoryStateOwnerTest {
         updatedAt = Instant.EPOCH,
     )
 
-    private fun measurement(id: String, petId: PetId, instant: String, weight: Double) = PetMeasurement(
+    private fun measurement(
+        id: String,
+        petId: PetId,
+        instant: String,
+        weight: Double,
+        comment: String? = null,
+    ) = PetMeasurement(
         id = id,
         petId = petId,
         measuredAt = Instant.parse(instant),
         firstWeightKg = 70.0,
         secondWeightKg = 70.0 + weight,
+        comment = comment,
     )
 }
+
+private data class WeightUpdateCall(
+    val petId: PetId,
+    val measurementId: String,
+    val petWeightKg: Double,
+    val comment: String?,
+)
+
+private data class CommentUpdateCall(
+    val petId: PetId,
+    val measurementId: String,
+    val comment: String?,
+)
 
 private class FakeRepository(
     private val pets: Map<PetId, Pet> = emptyMap(),
@@ -1287,9 +1631,12 @@ private class FakeRepository(
     private val observedPets: Flow<List<PetWithLatestWeight>> = emptyFlow(),
     private val getPetBlock: (suspend (PetId) -> Pet?)? = null,
     private val deleteBlock: suspend (PetId, String) -> Unit = { _, _ -> error("unused") },
-    private val updateWeightBlock: suspend (PetId, String, Double) -> PetMeasurement = { _, _, _ -> error("unused") },
+    private val updateWeightBlock: suspend (PetId, String, Double, String?) -> PetMeasurement = { _, _, _, _ -> error("unused") },
+    private val updateCommentBlock: suspend (PetId, String, String?) -> PetMeasurement = { _, _, _ -> error("unused") },
 ) : PetRepository {
     val deleteCalls = mutableListOf<Pair<PetId, String>>()
+    val weightUpdateCalls = mutableListOf<WeightUpdateCall>()
+    val commentUpdateCalls = mutableListOf<CommentUpdateCall>()
     override fun observePets(): Flow<List<PetWithLatestWeight>> = observedPets
     override fun observeMeasurements(petId: PetId): Flow<List<PetMeasurement>> =
         histories[petId] ?: emptyFlow()
@@ -1308,11 +1655,24 @@ private class FakeRepository(
         petId: PetId,
         measurementId: String,
         petWeightKg: Double,
-    ): PetMeasurement = updateWeightBlock(petId, measurementId, petWeightKg)
+        comment: String?,
+    ): PetMeasurement {
+        weightUpdateCalls += WeightUpdateCall(petId, measurementId, petWeightKg, comment)
+        return updateWeightBlock(petId, measurementId, petWeightKg, comment)
+    }
+    override suspend fun updateMeasurementComment(
+        petId: PetId,
+        measurementId: String,
+        comment: String?,
+    ): PetMeasurement {
+        commentUpdateCalls += CommentUpdateCall(petId, measurementId, comment)
+        return updateCommentBlock(petId, measurementId, comment)
+    }
     override suspend fun recordCompletedMeasurement(
         petId: PetId,
         measuredAt: Instant,
         firstWeightKg: Double,
         secondWeightKg: Double,
+        comment: String?,
     ): PetMeasurement = error("unused")
 }

@@ -130,10 +130,22 @@ interface PetDao {
 
     @Query("""
         UPDATE pet_measurements
-        SET petWeightKg = :petWeightKg, isManuallyEdited = 1
+        SET petWeightKg = :petWeightKg, comment = :comment, isManuallyEdited = 1
         WHERE petId = :petId AND id = :measurementId
     """)
-    suspend fun updateMeasurementWeight(petId: String, measurementId: String, petWeightKg: Double): Int
+    suspend fun updateMeasurementWeight(
+        petId: String,
+        measurementId: String,
+        petWeightKg: Double,
+        comment: String?,
+    ): Int
+
+    @Query("""
+        UPDATE pet_measurements
+        SET comment = :comment
+        WHERE petId = :petId AND id = :measurementId
+    """)
+    suspend fun updateMeasurementComment(petId: String, measurementId: String, comment: String?): Int
 
     @Query("DELETE FROM pet_measurements")
     suspend fun deleteAllMeasurements()

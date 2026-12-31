@@ -1498,8 +1498,8 @@ class MainViewModel @JvmOverloads constructor(
         petMeasurementCoordinator.cancel()
     }
 
-    fun completePetMeasurement() {
-        val request = petMeasurementCoordinator.beginSave() ?: return
+    fun completePetMeasurement(comment: String) {
+        val request = petMeasurementCoordinator.beginSave(comment) ?: return
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val measurement = container.pets.recordCompletedMeasurement(
@@ -1507,6 +1507,7 @@ class MainViewModel @JvmOverloads constructor(
                     measuredAt = request.measuredAt,
                     firstWeightKg = request.firstWeightKg,
                     secondWeightKg = request.secondWeightKg,
+                    comment = request.comment,
                 )
                 petMeasurementCoordinator.saved(request.token, measurement)
             } catch (cancelled: CancellationException) {

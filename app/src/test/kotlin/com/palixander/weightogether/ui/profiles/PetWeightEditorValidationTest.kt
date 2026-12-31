@@ -27,4 +27,56 @@ class PetWeightEditorValidationTest {
         assertFalse(editor.copy(weightInput = "4,121", isSaving = true).canSave)
         assertFalse(editor.copy(weightInput = "4,121", isUnavailable = true).canSave)
     }
+
+    @Test fun `comment change alone enables save while unchanged normalized comment does not`() {
+        val editor = PetWeightEditorState("id", "Луна", "date", 4.12, "4,12")
+        assertFalse(editor.canSave)
+        assertFalse(editor.copy(commentInput = "").canSave)
+        assertFalse(editor.copy(commentInput = "   ").canSave)
+        assertTrue(editor.copy(commentInput = "note").canSave)
+        assertTrue(editor.copy(commentInput = "note", isSaving = true).canSave.not())
+        assertTrue(editor.copy(commentInput = "note", isUnavailable = true).canSave.not())
+
+        val withComment = editor.copy(commentInput = "old note", originalComment = "old note")
+        assertFalse(withComment.canSave)
+        assertFalse(withComment.commentChanged)
+        assertFalse(withComment.copy(commentInput = "  old   note ").commentChanged)
+        assertFalse(withComment.copy(commentInput = "  old   note ").canSave)
+        assertTrue(withComment.copy(commentInput = "new note").canSave)
+        assertTrue(withComment.copy(commentInput = "").canSave)
+    }
+
+    @Test fun `too long normalized comment blocks save even when weight changed`() {
+        val editor = PetWeightEditorState("id", "Луна", "date", 4.12, "4,125")
+        assertTrue(editor.canSave)
+        assertTrue(editor.commentInput.isEmpty())
+        assertFalse(editor.copy(commentInput = "x".repeat(201)).canSave)
+        assertTrue(editor.copy(commentInput = "x".repeat(201)).weightChanged)
+        assertFalse(editor.copy(commentInput = "x ".repeat(101)).canSave)
+        assertTrue(editor.copy(commentInput = "   " + "x".repeat(200) + "   ").canSave)
+        assertTrue(editor.copy(commentInput = " ".repeat(500)).canSave)
+    }
+
+    @Test fun `weight change and comment change are tracked independently`() {
+        val editor = PetWeightEditorState(
+            measurementId = "id",
+            petName = "Луна",
+            measuredAtText = "date",
+            originalWeightKg = 4.12,
+            weightInput = "4,12",
+            commentInput = "old",
+            originalComment = "old",
+        )
+        assertFalse(editor.weightChanged)
+        assertFalse(editor.commentChanged)
+        assertFalse(editor.canSave)
+        val weightOnly = editor.copy(weightInput = "4,130")
+        assertTrue(weightOnly.weightChanged)
+        assertFalse(weightOnly.commentChanged)
+        assertTrue(weightOnly.canSave)
+        val commentOnly = editor.copy(commentInput = "  new   note ")
+        assertFalse(commentOnly.weightChanged)
+        assertTrue(commentOnly.commentChanged)
+        assertTrue(commentOnly.canSave)
+    }
 }

@@ -27,9 +27,11 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -40,6 +42,7 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -77,6 +80,7 @@ import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -186,7 +190,7 @@ class PetHistoryScreenUiTest {
             val nextId = PetId("another-pet")
             screenState = screenState.copy(
                 petId = nextId,
-                pet = screenState.pet?.copy(id = nextId, displayName = "Луна"),
+                pet = screenState.pet?.copy(id = nextId, displayName = "Луна", normalizedName = "луна"),
             )
         }
 
@@ -236,6 +240,62 @@ class PetHistoryScreenUiTest {
         ).assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
         composeRule.onNodeWithTag(PetProfileScreenTestTags.WeightInput).performTextInput("4,125")
         composeRule.onNodeWithTag(PetProfileScreenTestTags.WeightSave).assertIsEnabled()
+    }
+
+    @Test fun weightEditorCommentKeepsRawInputValidatesLimitAndSavesOnCommentChange() {
+        var comment by mutableStateOf("")
+        var saved = 0
+        var screenState by mutableStateOf(
+            state(PetHistoryContent.Empty).copy(
+                weightEditor = com.palixander.weightogether.ui.profiles.PetWeightEditorState(
+                    measurementId = "one",
+                    petName = "Барсик",
+                    measuredAtText = "5 сентября 2026, 18:24",
+                    originalWeightKg = 4.12,
+                    weightInput = "4,12",
+                ),
+            ),
+        )
+        composeRule.setContent {
+            val editor = screenState.weightEditor
+            PetProfileScreen(
+                state = screenState.copy(weightEditor = editor?.copy(commentInput = comment)),
+                callbacks = callbacks().copy(
+                    changeEditedComment = { comment = it },
+                    saveEditedWeight = {
+                        saved++
+                        screenState = screenState.copy(weightEditor = null)
+                    },
+                ),
+                contentPadding = PaddingValues(),
+                onStartMeasurement = {},
+            )
+        }
+
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.WeightComment)
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.WeightSave).assertIsNotEnabled()
+        composeRule.onNodeWithText("0/200", useUnmergedTree = true).assertExists()
+
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.WeightComment).performTextInput("a   b")
+        composeRule.runOnIdle { assertEquals("a   b", comment) }
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.WeightComment).assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("a   b")),
+        )
+        composeRule.onNodeWithText("3/200", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.WeightSave).assertIsEnabled()
+
+        composeRule.runOnIdle { comment = "x".repeat(201) }
+        composeRule.onNodeWithText("Комментарий длиннее 200 символов", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("201/200", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.WeightSave).assertIsNotEnabled()
+
+        composeRule.runOnIdle { comment = "  a   b  " }
+        composeRule.onNodeWithText("Комментарий длиннее 200 символов", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.WeightSave).performScrollTo().assertIsEnabled().performClick()
+        composeRule.runOnIdle { assertEquals(1, saved) }
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.WeightEditor).assertDoesNotExist()
     }
 
     @Test fun emptyHistoryOffersManualWeightForItsPet() {
@@ -883,6 +943,255 @@ class PetHistoryScreenUiTest {
         }
     }
 
+    @Test fun commentedMeasurementShowsTruncatedCommentAndExpandsToFullText() {
+        val comment = "Первый приём пищи после прогулки, вес стабилен"
+        setScreen(state(PetHistoryContent.Single(row("one", comment = comment))))
+
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.comment("one"), useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assertTextEquals(comment)
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.commentFull("one"), useUnmergedTree = true).assertDoesNotExist()
+
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.toggleMeasurement("one")).performClick()
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.commentFull("one"))
+            .assertIsDisplayed()
+            .assertTextEquals(comment)
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.comment("one"), useUnmergedTree = true).assertDoesNotExist()
+
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.toggleMeasurement("one")).performClick()
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.comment("one"), useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.commentFull("one"), useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test fun rowWithoutCommentHasNoToggleOrCommentNodes() {
+        var edited: String? = null
+        var deleted: String? = null
+        setScreen(
+            state(PetHistoryContent.Single(row("one"))),
+            callbacks(requestDelete = { deleted = it }).copy(editMeasurement = { edited = it }),
+        )
+
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.toggleMeasurement("one")).assertDoesNotExist()
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.comment("one"), useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.commentFull("one"), useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.measurement("one")).assertIsDisplayed()
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.editMeasurement("one")).performClick()
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.deleteMeasurement("one")).performClick()
+        composeRule.runOnIdle {
+            assertEquals("one", edited)
+            assertEquals("one", deleted)
+        }
+    }
+
+    @Test fun expandedCardsToggleIndependentlyAcrossMultipleMeasurements() {
+        setScreen(
+            state(
+                PetHistoryContent.Multiple(
+                    listOf(row("one", comment = "Комментарий один"), row("two", comment = "Комментарий два")),
+                ),
+            ),
+        )
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.toggleMeasurement("one")).performScrollTo().performClick()
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.commentFull("one"), useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.commentFull("two"), useUnmergedTree = true).assertDoesNotExist()
+
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.toggleMeasurement("two")).performScrollTo().performClick()
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.commentFull("one"), useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.commentFull("two"), useUnmergedTree = true).assertIsDisplayed()
+
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.toggleMeasurement("one")).performScrollTo().performClick()
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.commentFull("one"), useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.commentFull("two"), useUnmergedTree = true).assertExists()
+    }
+
+    @Test fun changingPetCollapsesExpandedCards() {
+        val commented = row("one", comment = "Комментарий один")
+        var screenState by mutableStateOf(state(PetHistoryContent.Single(commented)))
+        composeRule.setContent { PetProfileScreen(screenState, callbacks(), PaddingValues(), {}) }
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.toggleMeasurement("one")).performScrollTo().performClick()
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.commentFull("one"), useUnmergedTree = true).assertIsDisplayed()
+
+        composeRule.runOnIdle {
+            val nextId = PetId("another-pet")
+            screenState = screenState.copy(
+                petId = nextId,
+                pet = screenState.pet?.copy(id = nextId, displayName = "Луна", normalizedName = "луна"),
+            )
+        }
+
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.commentFull("one"), useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.comment("one"), useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test fun expandedCardSurvivesUnrelatedStateUpdatesAndEditor() {
+        val commented = row("one", comment = "Комментарий один")
+        var screenState by mutableStateOf(state(PetHistoryContent.Single(commented)))
+        composeRule.setContent { PetProfileScreen(screenState, callbacks(), PaddingValues(), {}) }
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.toggleMeasurement("one")).performScrollTo().performClick()
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.commentFull("one"), useUnmergedTree = true).assertIsDisplayed()
+
+        composeRule.runOnIdle {
+            screenState = screenState.copy(actionErrorMessage = UiText.Raw("Не удалось сохранить изменения"))
+        }
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.commentFull("one"), useUnmergedTree = true).assertExists()
+        composeRule.runOnIdle {
+            screenState = screenState.copy(
+                actionErrorMessage = null,
+                deleteConfirmation = PetHistoryDeleteConfirmation(PetId("pet-exact"), commented),
+            )
+        }
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.DeleteDialog).assertIsDisplayed()
+        composeRule.runOnIdle { screenState = screenState.copy(deleteConfirmation = null) }
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.commentFull("one"), useUnmergedTree = true).assertExists()
+
+        composeRule.runOnIdle {
+            screenState = screenState.copy(
+                weightEditor = com.palixander.weightogether.ui.profiles.PetWeightEditorState(
+                    measurementId = "one",
+                    petName = "Барсик",
+                    measuredAtText = "27.08.2026 15:00",
+                    originalWeightKg = 4.2,
+                    weightInput = "4,2",
+                    commentInput = "Комментарий один",
+                    originalComment = "Комментарий один",
+                ),
+            )
+        }
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.WeightEditor).assertIsDisplayed()
+        composeRule.runOnIdle { screenState = screenState.copy(weightEditor = null) }
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.commentFull("one"), useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test fun commentToggleIsAccessibleWithTouchTargetAndStateDescription() {
+        var edited = 0
+        var deleted = 0
+        setScreen(
+            state(PetHistoryContent.Single(row("one", comment = "Комментарий один"))),
+            callbacks(requestDelete = { deleted++ }).copy(editMeasurement = { edited++ }),
+        )
+        val collapsedState = composeRule.activity.getString(R.string.state_collapsed)
+        val expandedState = composeRule.activity.getString(R.string.state_expanded)
+        val expandLabel = composeRule.activity.getString(R.string.a11y_expand_measurement)
+        val collapseLabel = composeRule.activity.getString(R.string.a11y_collapse_measurement)
+        val toggle = composeRule.onNodeWithTag(PetProfileScreenTestTags.toggleMeasurement("one"))
+        toggle.assertHeightIsAtLeast(48.dp)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, collapsedState))
+        assertEquals(expandLabel, toggle.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
+        toggle.performClick()
+        toggle.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, expandedState))
+        assertEquals(collapseLabel, toggle.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
+        toggle.performClick()
+        toggle.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, collapsedState))
+
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.editMeasurement("one"))
+            .assertHeightIsAtLeast(48.dp)
+            .performClick()
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.deleteMeasurement("one"))
+            .assertHeightIsAtLeast(48.dp)
+            .performClick()
+        toggle.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, collapsedState))
+        composeRule.runOnIdle {
+            assertEquals(1, edited)
+            assertEquals(1, deleted)
+        }
+    }
+
+    @Test fun longCommentKeepsWeightVisibleAndExpandsFullTextAtNarrowLargeFont() {
+        val comment = "Питомец хорошо перенёс поездку и взвешивание прошло спокойно. ".repeat(4).take(200)
+        val measurement = row("one", comment = comment)
+        composeRule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 2f)) {
+                Box(Modifier.width(320.dp)) {
+                    PetProfileScreen(state(PetHistoryContent.Single(measurement)), callbacks(), PaddingValues(), {})
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.shell("pet-exact"))
+            .performSemanticsAction(SemanticsActions.ScrollToIndex) { it(6) }
+        composeRule.onNodeWithTag("pet-history-weight-one", useUnmergedTree = true).assertExists()
+        val collapsedLayouts = mutableListOf<TextLayoutResult>()
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.comment("one"), useUnmergedTree = true)
+            .assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(collapsedLayouts) }
+        composeRule.runOnIdle {
+            assertEquals(1, collapsedLayouts.single().lineCount)
+            assertTrue(collapsedLayouts.single().hasVisualOverflow)
+        }
+
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.toggleMeasurement("one")).performClick()
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.commentFull("one"))
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTextEquals(comment)
+        val expandedLayouts = mutableListOf<TextLayoutResult>()
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.commentFull("one"))
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(expandedLayouts) }
+        composeRule.runOnIdle { assertTrue(expandedLayouts.single().lineCount > 1) }
+        composeRule.onNodeWithTag("pet-history-weight-one", useUnmergedTree = true).assertExists()
+    }
+
+    @Test fun successfulSaveFocusesToggleForCommentedRow() {
+        val measurements = (1..12).map { index ->
+            PetHistoryMeasurementUi(
+                id = "measurement-$index",
+                measuredAtEpochSecond = index.toLong(),
+                measuredAtText = "5 сентября 2026, 18:$index",
+                weightKg = 4.0 + index / 100.0,
+                weightText = "4,$index кг",
+                comment = if (index == 12) "Комментарий к последнему замеру" else null,
+            )
+        }
+        var handled = 0
+        var screenState by mutableStateOf(
+            state(PetHistoryContent.Multiple(measurements)).copy(
+                scrollToMeasurementId = "measurement-12",
+            ),
+        )
+        composeRule.setContent {
+            PetProfileScreen(
+                state = screenState,
+                callbacks = callbacks().copy(onScrollToMeasurementHandled = {
+                    handled++
+                    screenState = screenState.copy(scrollToMeasurementId = null)
+                }),
+                contentPadding = PaddingValues(),
+                onStartMeasurement = {},
+            )
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.toggleMeasurement("measurement-12"))
+            .assertIsDisplayed()
+            .assertIsFocused()
+        composeRule.runOnIdle { assertEquals(1, handled) }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { assertEquals(1, handled) }
+    }
+
+    @Test fun expandedCommentIsSeparateTextNodeWithoutDuplicateRowDescription() {
+        val comment = "Полный текст комментария к замеру"
+        setScreen(state(PetHistoryContent.Single(row("one", comment = comment))))
+
+        composeRule.onAllNodesWithContentDescription("27.08.2026 15:00, 4,20 кг").assertCountEquals(0)
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.toggleMeasurement("one")).assert(hasClickAction())
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.measurement("one"))
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
+
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.toggleMeasurement("one")).performClick()
+
+        composeRule.onAllNodesWithContentDescription("27.08.2026 15:00, 4,20 кг").assertCountEquals(0)
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.toggleMeasurement("one")).assert(hasClickAction())
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.measurement("one"))
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.commentFull("one"))
+            .assertIsDisplayed()
+            .assertTextEquals(comment)
+    }
+
     private fun setScreen(
         state: PetHistoryUiState,
         onPreset: (ChartRangePreset) -> Unit = {},
@@ -932,7 +1241,8 @@ class PetHistoryScreenUiTest {
         )
     }
 
-    private fun row(id: String) = PetHistoryMeasurementUi(id, 1, "27.08.2026 15:00", 4.2, "4,20 кг")
+    private fun row(id: String, comment: String? = null) =
+        PetHistoryMeasurementUi(id, 1, "27.08.2026 15:00", 4.2, "4,20 кг", comment = comment)
 
     private fun availableReference(basisLabel: String) = PetHistoryWeightReference.Available(
         basis = if (basisLabel.contains("породе")) ReferenceBasis.BREED else ReferenceBasis.WEIGHT_CATEGORY,

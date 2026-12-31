@@ -2,6 +2,8 @@ package com.palixander.weightogether.ui.profiles
 
 import com.palixander.weightogether.ui.components.HistoryMeasurementIndicators
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +23,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -31,24 +34,33 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.palixander.weightogether.charts.ChartRangePreset
 import com.palixander.weightogether.PetBreedCatalog
+import com.palixander.weightogether.domain.MEASUREMENT_COMMENT_MAX_LENGTH
 import com.palixander.weightogether.domain.Pet
+import com.palixander.weightogether.domain.isValidMeasurementComment
+import com.palixander.weightogether.domain.normalizeMeasurementComment
 import com.palixander.weightogether.ui.components.ScaleSyncSurface
 import com.palixander.weightogether.ui.components.ScaleSyncIconButton
 import com.palixander.weightogether.ui.components.ProfileAvatar
@@ -84,12 +96,16 @@ object PetProfileScreenTestTags {
     fun measurement(id: String) = "pet-history-measurement-$id"
     fun deleteMeasurement(id: String) = "pet-history-delete-$id"
     fun editMeasurement(id: String) = "pet-history-edit-$id"
+    fun toggleMeasurement(id: String) = "pet-history-toggle-$id"
+    fun comment(id: String) = "pet-history-comment-$id"
+    fun commentFull(id: String) = "pet-history-comment-full-$id"
     const val WeightEditor = "pet-weight-editor"
     const val WeightInput = "pet-weight-editor-input"
     const val WeightSave = "pet-weight-editor-save"
     const val WeightBack = "pet-weight-editor-back"
     const val WeightUnavailable = "pet-weight-editor-unavailable"
     const val WeightError = "pet-weight-editor-error"
+    const val WeightComment = "pet-weight-editor-comment"
     fun preset(preset: ChartRangePreset) = "pet-history-period-${preset.name.lowercase()}"
 }
 
@@ -106,6 +122,7 @@ internal fun PetProfileScreen(
     sourceLauncher: ReferenceSourceLauncher = AndroidReferenceSourceLauncher(LocalContext.current),
 ) {
     val resources = LocalContext.current.resources
+    var expandedMeasurementIds by rememberSaveable(state.petId) { mutableStateOf(emptyList<String>()) }
     state.weightEditor?.let { editor ->
         androidx.activity.compose.BackHandler(enabled = !editor.isSaving, onBack = callbacks.dismissWeightEditor)
         PetWeightEditorScreen(editor, callbacks, contentPadding)
@@ -266,23 +283,48 @@ internal fun PetProfileScreen(
                         state.measurements.take(DEFAULT_VISIBLE_MEASUREMENT_COUNT)
                     }
                     items(visibleMeasurements, key = { it.id }) { measurement ->
+                        val hasComment = measurement.comment != null
+                        val expanded = measurement.id in expandedMeasurementIds
+                        val isScrollTarget = measurement.id == state.scrollToMeasurementId
                         ScaleSyncSurface(
-                            modifier = Modifier.fillMaxWidth().testTag(PetProfileScreenTestTags.measurement(measurement.id))
+                            modifier = Modifier.fillMaxWidth()
+                                .animateContentSize()
+                                .testTag(PetProfileScreenTestTags.measurement(measurement.id))
                                 .then(
-                                    if (measurement.id == state.scrollToMeasurementId) {
-                                        Modifier.focusRequester(restoredMeasurementFocusRequester)
+                                    if (hasComment) {
+                                        Modifier
                                     } else {
                                         Modifier
+                                            .then(
+                                                if (isScrollTarget) {
+                                                    Modifier.focusRequester(restoredMeasurementFocusRequester)
+                                                } else {
+                                                    Modifier
+                                                },
+                                            )
+                                            .focusable()
+                                            .semantics { contentDescription = "${measurement.measuredAtText}, ${measurement.weightText}" }
                                     },
-                                )
-                                .focusable()
-                                .semantics { contentDescription = "${measurement.measuredAtText}, ${measurement.weightText}" },
+                                ),
                         ) {
                             PetHistoryMeasurementDetails(
                                 measurement = measurement,
                                 actionsEnabled = state.deleteConfirmation?.isDeleting != true,
                                 onEdit = { callbacks.editMeasurement(measurement.id) },
                                 onDelete = { callbacks.requestDelete(measurement.id) },
+                                expanded = expanded,
+                                onToggleExpanded = {
+                                    expandedMeasurementIds = if (expanded) {
+                                        expandedMeasurementIds - measurement.id
+                                    } else {
+                                        (expandedMeasurementIds + measurement.id).distinct()
+                                    }
+                                },
+                                toggleFocusModifier = if (hasComment && isScrollTarget) {
+                                    Modifier.focusRequester(restoredMeasurementFocusRequester)
+                                } else {
+                                    Modifier
+                                },
                             )
                         }
                     }
@@ -351,6 +393,37 @@ private fun PetWeightEditorScreen(
                     }
                 } else null,
                 modifier = Modifier.fillMaxWidth().testTag(PetProfileScreenTestTags.WeightInput),
+            )
+        }
+        item {
+            val commentInvalid = !isValidMeasurementComment(editor.commentInput)
+            val normalizedCommentLength = normalizeMeasurementComment(editor.commentInput).orEmpty().length
+            OutlinedTextField(
+                value = editor.commentInput,
+                onValueChange = callbacks.changeEditedComment,
+                enabled = !editor.isSaving && !editor.isUnavailable,
+                minLines = 1,
+                maxLines = 3,
+                label = { Text(stringResource(R.string.measurement_comment_label)) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
+                isError = commentInvalid,
+                supportingText = {
+                    Text(
+                        text = stringResource(
+                            R.string.measurement_comment_counter,
+                            normalizedCommentLength,
+                            MEASUREMENT_COMMENT_MAX_LENGTH,
+                        ),
+                    )
+                    if (commentInvalid) {
+                        Text(
+                            text = stringResource(R.string.measurement_comment_too_long),
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().testTag(PetProfileScreenTestTags.WeightComment),
             )
         }
         item {
@@ -541,41 +614,109 @@ internal fun PetHistoryMeasurementDetails(
     actionsEnabled: Boolean,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
+    expanded: Boolean = false,
+    onToggleExpanded: () -> Unit = {},
+    toggleFocusModifier: Modifier = Modifier,
 ) {
     val resources = LocalContext.current.resources
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(measurement.measuredAtText)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(
-                    measurement.weightText,
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.testTag("pet-history-weight-${measurement.id}"),
+    val comment = measurement.comment
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (comment != null) {
+                val toggleLabel = stringResource(
+                    if (expanded) R.string.a11y_collapse_measurement else R.string.a11y_expand_measurement,
                 )
-                HistoryMeasurementIndicators(measurement.origin, measurement.isManuallyEdited, "pet-history-${measurement.id}")
+                val expansionState = stringResource(
+                    if (expanded) R.string.state_expanded else R.string.state_collapsed,
+                )
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = ScaleSyncDimensions.TouchTarget)
+                        .then(toggleFocusModifier)
+                        // clickable's own focus target is delegated two levels deep and is not found
+                        // by FocusRequester, so the toggle needs an explicit focus target here.
+                        .focusable()
+                        .clickable(role = Role.Button, onClickLabel = toggleLabel) { onToggleExpanded() }
+                        .semantics { stateDescription = expansionState }
+                        .testTag(PetProfileScreenTestTags.toggleMeasurement(measurement.id)),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        PetHistoryMeasurementHeader(
+                            measurement = measurement,
+                            collapsedComment = comment.takeIf { !expanded },
+                        )
+                    }
+                    Icon(
+                        imageVector = ScaleSyncIcons.ChevronRight,
+                        contentDescription = null,
+                        modifier = Modifier.rotate(if (expanded) 90f else 0f),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                Column(Modifier.weight(1f)) {
+                    PetHistoryMeasurementHeader(measurement = measurement, collapsedComment = null)
+                }
+            }
+            Row {
+                ScaleSyncIconButton(
+                    icon = ScaleSyncIcons.Edit,
+                    contentDescription = resources.getString(R.string.pet_measurement_edit_a11y, measurement.measuredAtText, measurement.weightText),
+                    onClick = { onEdit() },
+                    enabled = actionsEnabled,
+                    modifier = Modifier.testTag(PetProfileScreenTestTags.editMeasurement(measurement.id)),
+                )
+                ScaleSyncIconButton(
+                    icon = ScaleSyncIcons.Delete,
+                    contentDescription = resources.getString(R.string.pet_measurement_delete_a11y, measurement.measuredAtText, measurement.weightText),
+                    onClick = { onDelete() },
+                    enabled = actionsEnabled,
+                    modifier = Modifier.testTag(PetProfileScreenTestTags.deleteMeasurement(measurement.id)),
+                )
             }
         }
-        Row {
-            ScaleSyncIconButton(
-                icon = ScaleSyncIcons.Edit,
-                contentDescription = resources.getString(R.string.pet_measurement_edit_a11y, measurement.measuredAtText, measurement.weightText),
-                onClick = { onEdit() },
-                enabled = actionsEnabled,
-                modifier = Modifier.testTag(PetProfileScreenTestTags.editMeasurement(measurement.id)),
+        if (expanded && comment != null) {
+            HorizontalDivider()
+            Text(
+                text = comment,
+                modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
+                    .testTag(PetProfileScreenTestTags.commentFull(measurement.id)),
+                style = MaterialTheme.typography.bodyMedium,
             )
-            ScaleSyncIconButton(
-                icon = ScaleSyncIcons.Delete,
-                contentDescription = resources.getString(R.string.pet_measurement_delete_a11y, measurement.measuredAtText, measurement.weightText),
-                onClick = { onDelete() },
-                enabled = actionsEnabled,
-                modifier = Modifier.testTag(PetProfileScreenTestTags.deleteMeasurement(measurement.id)),
+        }
+    }
+}
+
+@Composable
+private fun PetHistoryMeasurementHeader(
+    measurement: PetHistoryMeasurementUi,
+    collapsedComment: String?,
+) {
+    Text(measurement.measuredAtText)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            measurement.weightText,
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.testTag("pet-history-weight-${measurement.id}"),
+        )
+        HistoryMeasurementIndicators(measurement.origin, measurement.isManuallyEdited, "pet-history-${measurement.id}")
+        if (collapsedComment != null) {
+            Text(
+                text = collapsedComment,
+                modifier = Modifier.weight(1f).testTag(PetProfileScreenTestTags.comment(measurement.id)),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End,
             )
         }
     }

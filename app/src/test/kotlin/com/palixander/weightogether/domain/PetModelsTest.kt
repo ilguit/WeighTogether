@@ -224,6 +224,31 @@ class PetModelsTest {
         }
     }
 
+    @Test
+    fun petMeasurementCommentAllowsNullAndRejectsOverlongNotes() {
+        val withoutComment = measurement(first = 4.0, second = 8.0)
+        assertNull(withoutComment.comment)
+        val longest = PetMeasurement(
+            id = "commented",
+            petId = PetId("pet"),
+            measuredAt = Instant.EPOCH,
+            firstWeightKg = 4.0,
+            secondWeightKg = 8.0,
+            comment = "x".repeat(200),
+        )
+        assertEquals(200, longest.comment!!.length)
+        assertThrows(IllegalArgumentException::class.java) {
+            PetMeasurement(
+                id = "too-long",
+                petId = PetId("pet"),
+                measuredAt = Instant.EPOCH,
+                firstWeightKg = 4.0,
+                secondWeightKg = 8.0,
+                comment = "x".repeat(201),
+            )
+        }
+    }
+
     private fun measurement(first: Double, second: Double) = PetMeasurement(
         id = "measurement",
         petId = PetId("pet"),
