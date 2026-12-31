@@ -84,15 +84,21 @@ internal fun petAgeDescriptor(
     val age = birthDate.ageAt(referenceDate)
     return when (birthDate) {
         is PartialBirthDate.Year -> PetAgeDescriptor(age.minimumYears, age.maximumYears, AgeUnit.YEAR)
-        is PartialBirthDate.Month -> PetAgeDescriptor(age.minimumMonths, age.maximumMonths, AgeUnit.MONTH)
+        is PartialBirthDate.Month -> when {
+            age.maximumMonths < AGE_YEAR_THRESHOLD_MONTHS -> PetAgeDescriptor(age.minimumMonths, age.maximumMonths, AgeUnit.MONTH)
+            else -> PetAgeDescriptor(age.minimumYears, age.maximumYears, AgeUnit.YEAR)
+        }
         is PartialBirthDate.Day -> when {
             age.maximumDays < 14 -> PetAgeDescriptor(age.minimumDays, age.maximumDays, AgeUnit.DAY)
             age.maximumMonths < 3 -> PetAgeDescriptor(age.minimumWeeks, age.maximumWeeks, AgeUnit.WEEK)
-            age.maximumMonths < 24 -> PetAgeDescriptor(age.minimumMonths, age.maximumMonths, AgeUnit.MONTH)
+            age.maximumMonths < AGE_YEAR_THRESHOLD_MONTHS -> PetAgeDescriptor(age.minimumMonths, age.maximumMonths, AgeUnit.MONTH)
             else -> PetAgeDescriptor(age.minimumYears, age.maximumYears, AgeUnit.YEAR)
         }
     }
 }
+
+// Порог перехода от месяцев к годам согласован с точной датой рождения: 24 месяца.
+internal const val AGE_YEAR_THRESHOLD_MONTHS = 24L
 
 internal fun petAgeLabel(
     birthDate: PartialBirthDate,
