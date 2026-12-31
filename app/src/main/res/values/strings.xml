@@ -211,6 +211,7 @@
     <string name="pet_profile_weight_category">Weight category</string>
     <string name="pet_profile_age_exact">%1$d %2$s</string>
     <string name="pet_profile_age_range">%1$d–%2$d %3$s</string>
+    <string name="pet_history_age_before_birth">Date before birth date</string>
     <plurals name="pet_profile_age_days"><item quantity="one">day</item><item quantity="other">days</item></plurals>
     <plurals name="pet_profile_age_weeks"><item quantity="one">week</item><item quantity="other">weeks</item></plurals>
     <plurals name="pet_profile_age_months"><item quantity="one">month</item><item quantity="other">months</item></plurals>

@@ -88,12 +88,14 @@ data class AgeInterval(
     val maximumYears: Long = ChronoUnit.YEARS.between(earliestBirthDate, referenceDate)
 }
 
+fun PartialBirthDate.earliestPossibleBirthDate(): LocalDate = when (this) {
+    is PartialBirthDate.Year -> value.atDay(1)
+    is PartialBirthDate.Month -> value.atDay(1)
+    is PartialBirthDate.Day -> value
+}
+
 fun PartialBirthDate.ageAt(referenceDate: LocalDate): AgeInterval {
-    val earliestBirthDate = when (this) {
-        is PartialBirthDate.Year -> value.atDay(1)
-        is PartialBirthDate.Month -> value.atDay(1)
-        is PartialBirthDate.Day -> value
-    }
+    val earliestBirthDate = earliestPossibleBirthDate()
     require(!earliestBirthDate.isAfter(referenceDate)) {
         "Reference date cannot precede the earliest possible birth date"
     }

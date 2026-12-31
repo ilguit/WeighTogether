@@ -3,6 +3,7 @@ package com.palixander.weightogether.ui.profiles
 import com.palixander.weightogether.ui.components.HistoryMeasurementIndicators
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.focusable
 import androidx.compose.material3.Button
@@ -32,16 +32,19 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -74,6 +77,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import com.palixander.weightogether.R
 import com.palixander.weightogether.ui.text.resolve
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 object PetProfileScreenTestTags {
     const val Shell = "pet-profile-shell"
@@ -99,6 +104,7 @@ object PetProfileScreenTestTags {
     fun toggleMeasurement(id: String) = "pet-history-toggle-$id"
     fun comment(id: String) = "pet-history-comment-$id"
     fun commentFull(id: String) = "pet-history-comment-full-$id"
+    fun ageHeader(key: String) = "pet-history-age-header-$key"
     const val WeightEditor = "pet-weight-editor"
     const val WeightInput = "pet-weight-editor-input"
     const val WeightSave = "pet-weight-editor-save"
@@ -138,12 +144,23 @@ internal fun PetProfileScreen(
     }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     var showAllMeasurements by remember(state.petId) { mutableStateOf(false) }
+    val visibleMeasurements = remember(state.measurements, showAllMeasurements) {
+        if (showAllMeasurements) {
+            state.measurements
+        } else {
+            state.measurements.take(DEFAULT_VISIBLE_MEASUREMENT_COUNT)
+        }
+    }
+    val listEntries = remember(visibleMeasurements) { petHistoryListEntries(visibleMeasurements) }
+    val hasAgeHeaders = state.pet?.birthDate != null
+    var ageHeaderHeightPx by remember(state.petId, state.pet?.birthDate) { mutableIntStateOf(0) }
     val restoredMeasurementFocusRequester = remember(state.scrollToMeasurementId) { FocusRequester() }
     androidx.compose.runtime.LaunchedEffect(
         state.scrollToMeasurementId,
         state.measurements,
         state.isLoading,
         showAllMeasurements,
+        state.pet?.birthDate,
     ) {
         val index = state.measurements.indexOfFirst { it.id == state.scrollToMeasurementId }
         if (state.scrollToMeasurementId != null && index >= 0 && !state.isLoading) {
@@ -151,12 +168,31 @@ internal fun PetProfileScreen(
                 showAllMeasurements = true
                 return@LaunchedEffect
             }
-            val precedingItems = 5 + (if (state.pet != null && !state.isNotFound) 1 else 0) +
-                (if (state.actionErrorMessage != null && state.deleteConfirmation == null) 1 else 0)
-            listState.scrollToItem(precedingItems + index)
-            withFrameNanos { }
-            restoredMeasurementFocusRequester.requestFocus()
-            callbacks.onScrollToMeasurementHandled()
+            val entryIndex = listEntries.indexOfFirst {
+                it is PetHistoryListEntry.Measurement && it.measurement.id == state.scrollToMeasurementId
+            }
+            if (entryIndex >= 0) {
+                val precedingItems = 5 + (if (state.pet != null && !state.isNotFound) 1 else 0) +
+                    (if (state.actionErrorMessage != null && state.deleteConfirmation == null) 1 else 0)
+                listState.scrollToItem(precedingItems + entryIndex)
+                withFrameNanos { }
+                // A sticky age header would cover the scroll target; offset by its measured height.
+                if (hasAgeHeaders) {
+                    val headerHeight = if (ageHeaderHeightPx > 0) {
+                        ageHeaderHeightPx
+                    } else {
+                        withTimeoutOrNull(AGE_HEADER_MEASURE_TIMEOUT_MS) {
+                            snapshotFlow { ageHeaderHeightPx }.first { it > 0 }
+                        }
+                    }
+                    if (headerHeight != null && headerHeight > 0) {
+                        listState.scrollToItem(precedingItems + entryIndex, scrollOffset = -headerHeight)
+                        withFrameNanos { }
+                    }
+                }
+                restoredMeasurementFocusRequester.requestFocus()
+                callbacks.onScrollToMeasurementHandled()
+            }
         }
     }
     LazyColumn(
@@ -277,55 +313,68 @@ internal fun PetProfileScreen(
                 if (state.measurements.isEmpty()) item {
                     Text(stringResource(R.string.pet_profile_no_measurements), modifier = Modifier.testTag(PetProfileScreenTestTags.Empty))
                 } else {
-                    val visibleMeasurements = if (showAllMeasurements) {
-                        state.measurements
-                    } else {
-                        state.measurements.take(DEFAULT_VISIBLE_MEASUREMENT_COUNT)
-                    }
-                    items(visibleMeasurements, key = { it.id }) { measurement ->
-                        val hasComment = measurement.comment != null
-                        val expanded = measurement.id in expandedMeasurementIds
-                        val isScrollTarget = measurement.id == state.scrollToMeasurementId
-                        ScaleSyncSurface(
-                            modifier = Modifier.fillMaxWidth()
-                                .animateContentSize()
-                                .testTag(PetProfileScreenTestTags.measurement(measurement.id))
-                                .then(
-                                    if (hasComment) {
-                                        Modifier
-                                    } else {
-                                        Modifier
+                    listEntries.forEach { entry ->
+                        when (entry) {
+                            is PetHistoryListEntry.AgeHeader -> stickyHeader(
+                                key = PetProfileScreenTestTags.ageHeader(entry.firstMeasurementId),
+                                contentType = AGE_HEADER_CONTENT_TYPE,
+                            ) {
+                                PetHistoryAgeHeader(
+                                    group = entry.group,
+                                    modifier = Modifier
+                                        .testTag(PetProfileScreenTestTags.ageHeader(entry.firstMeasurementId))
+                                        .onSizeChanged { size -> ageHeaderHeightPx = size.height },
+                                )
+                            }
+                            is PetHistoryListEntry.Measurement -> {
+                                val measurement = entry.measurement
+                                item(key = measurement.id) {
+                                    val hasComment = measurement.comment != null
+                                    val expanded = measurement.id in expandedMeasurementIds
+                                    val isScrollTarget = measurement.id == state.scrollToMeasurementId
+                                    ScaleSyncSurface(
+                                        modifier = Modifier.fillMaxWidth()
+                                            .animateContentSize()
+                                            .testTag(PetProfileScreenTestTags.measurement(measurement.id))
                                             .then(
-                                                if (isScrollTarget) {
-                                                    Modifier.focusRequester(restoredMeasurementFocusRequester)
+                                                if (hasComment) {
+                                                    Modifier
                                                 } else {
                                                     Modifier
+                                                        .then(
+                                                            if (isScrollTarget) {
+                                                                Modifier.focusRequester(restoredMeasurementFocusRequester)
+                                                            } else {
+                                                                Modifier
+                                                            },
+                                                        )
+                                                        .focusable()
+                                                        .semantics { contentDescription = "${measurement.measuredAtText}, ${measurement.weightText}" }
                                                 },
-                                            )
-                                            .focusable()
-                                            .semantics { contentDescription = "${measurement.measuredAtText}, ${measurement.weightText}" }
-                                    },
-                                ),
-                        ) {
-                            PetHistoryMeasurementDetails(
-                                measurement = measurement,
-                                actionsEnabled = state.deleteConfirmation?.isDeleting != true,
-                                onEdit = { callbacks.editMeasurement(measurement.id) },
-                                onDelete = { callbacks.requestDelete(measurement.id) },
-                                expanded = expanded,
-                                onToggleExpanded = {
-                                    expandedMeasurementIds = if (expanded) {
-                                        expandedMeasurementIds - measurement.id
-                                    } else {
-                                        (expandedMeasurementIds + measurement.id).distinct()
+                                            ),
+                                    ) {
+                                        PetHistoryMeasurementDetails(
+                                            measurement = measurement,
+                                            actionsEnabled = state.deleteConfirmation?.isDeleting != true,
+                                            onEdit = { callbacks.editMeasurement(measurement.id) },
+                                            onDelete = { callbacks.requestDelete(measurement.id) },
+                                            expanded = expanded,
+                                            onToggleExpanded = {
+                                                expandedMeasurementIds = if (expanded) {
+                                                    expandedMeasurementIds - measurement.id
+                                                } else {
+                                                    (expandedMeasurementIds + measurement.id).distinct()
+                                                }
+                                            },
+                                            toggleFocusModifier = if (hasComment && isScrollTarget) {
+                                                Modifier.focusRequester(restoredMeasurementFocusRequester)
+                                            } else {
+                                                Modifier
+                                            },
+                                        )
                                     }
-                                },
-                                toggleFocusModifier = if (hasComment && isScrollTarget) {
-                                    Modifier.focusRequester(restoredMeasurementFocusRequester)
-                                } else {
-                                    Modifier
-                                },
-                            )
+                                }
+                            }
                         }
                     }
                     if (!showAllMeasurements && state.measurements.size > DEFAULT_VISIBLE_MEASUREMENT_COUNT) {
@@ -345,6 +394,27 @@ internal fun PetProfileScreen(
 }
 
 private const val DEFAULT_VISIBLE_MEASUREMENT_COUNT = 10
+private const val AGE_HEADER_CONTENT_TYPE = "pet-history-age-header"
+private const val AGE_HEADER_MEASURE_TIMEOUT_MS = 500L
+private val AGE_HEADER_VERTICAL_PADDING = 6.dp
+
+@Composable
+private fun PetHistoryAgeHeader(
+    group: PetAgeGroupUi,
+    modifier: Modifier = Modifier,
+) {
+    val resources = LocalContext.current.resources
+    Text(
+        text = group.title.resolve(resources),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(vertical = AGE_HEADER_VERTICAL_PADDING)
+            .semantics { heading() },
+    )
+}
 
 @Composable
 private fun PetWeightEditorScreen(

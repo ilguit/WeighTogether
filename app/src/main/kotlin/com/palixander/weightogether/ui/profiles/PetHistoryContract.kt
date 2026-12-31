@@ -14,9 +14,11 @@ import com.palixander.weightogether.charts.ChartRangePreset
 import com.palixander.weightogether.charts.ChartSeries
 import com.palixander.weightogether.charts.formatChartCurrentValue
 import com.palixander.weightogether.charts.inclusiveDateRangeToEpochRange
+import com.palixander.weightogether.domain.PartialBirthDate
 import com.palixander.weightogether.domain.Pet
 import com.palixander.weightogether.domain.PetId
 import com.palixander.weightogether.domain.PetMeasurement
+import com.palixander.weightogether.domain.earliestPossibleBirthDate
 import com.palixander.weightogether.domain.reference.DogAdultWeight
 import com.palixander.weightogether.domain.reference.IntactStatus
 import com.palixander.weightogether.domain.reference.PetWeightReferenceResolution
@@ -35,6 +37,7 @@ import com.palixander.weightogether.core.reference.ReferenceSpecies
 import com.palixander.weightogether.core.reference.WeightReferenceSnapshot
 import com.palixander.weightogether.measurements.formatMeasurementDateTime
 import java.time.Clock
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
@@ -64,7 +67,33 @@ data class PetHistoryMeasurementUi(
     val origin: MeasurementOrigin = MeasurementOrigin.LEGACY,
     val isManuallyEdited: Boolean = false,
     val comment: String? = null,
+    val ageGroup: PetAgeGroupUi? = null,
 )
+
+internal sealed interface PetHistoryListEntry {
+    data class AgeHeader(
+        val group: PetAgeGroupUi,
+        val firstMeasurementId: String,
+    ) : PetHistoryListEntry
+
+    data class Measurement(val measurement: PetHistoryMeasurementUi) : PetHistoryListEntry
+}
+
+internal fun petHistoryListEntries(measurements: List<PetHistoryMeasurementUi>): List<PetHistoryListEntry> = buildList {
+    var previousGroupKey: String? = null
+    measurements.forEach { row ->
+        val group = row.ageGroup
+        if (group == null) {
+            previousGroupKey = null
+        } else {
+            if (group.key != previousGroupKey) {
+                add(PetHistoryListEntry.AgeHeader(group, firstMeasurementId = row.id))
+            }
+            previousGroupKey = group.key
+        }
+        add(PetHistoryListEntry.Measurement(row))
+    }
+}
 
 data class PetHistoryDeleteConfirmation(
     val petId: PetId,
@@ -573,6 +602,7 @@ internal fun petHistoryPresentation(
     zoneId: ZoneId,
     locale: Locale,
     includeAll: Boolean = false,
+    birthDate: PartialBirthDate? = null,
 ): Pair<PetHistoryContent, ChartSeries> {
     val epochRange = inclusiveDateRangeToEpochRange(
         range.startDate,
@@ -598,6 +628,9 @@ internal fun petHistoryPresentation(
             isManuallyEdited = measurement.isManuallyEdited,
             weightText = formatChartCurrentValue(measurement.petWeightKg, PetWeightChartMetric, locale),
             comment = measurement.comment,
+            ageGroup = birthDate?.let { birth ->
+                petAgeGroup(birth, measurement.localDate(zoneId))
+            },
         )
     }
     val content = when (rows.size) {
@@ -610,3 +643,8 @@ internal fun petHistoryPresentation(
         .map { ChartPoint(it.measuredAt.epochSecond, it.petWeightKg) }
     return content to ChartSeries(PetWeightChartMetric, points)
 }
+
+private fun PetMeasurement.localDate(zoneId: ZoneId): LocalDate =
+    runCatching { measuredAt.atZone(zoneId).toLocalDate() }.getOrElse {
+        if (measuredAt.isBefore(Instant.EPOCH)) LocalDate.MIN else LocalDate.MAX
+    }

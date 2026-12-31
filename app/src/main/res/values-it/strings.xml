@@ -222,6 +222,7 @@
     <string name="pet_profile_weight_category">Categoria di peso</string>
     <string name="pet_profile_age_exact">%1$d %2$s</string>
     <string name="pet_profile_age_range">%1$d–%2$d %3$s</string>
+    <string name="pet_history_age_before_birth">Data precedente alla data di nascita</string>
     <plurals name="pet_profile_age_days">
         <item quantity="one">giorno</item>
         <item quantity="other">giorni</item>

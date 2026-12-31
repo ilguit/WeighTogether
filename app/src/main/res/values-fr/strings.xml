@@ -222,6 +222,7 @@
     <string name="pet_profile_weight_category">Catégorie de poids</string>
     <string name="pet_profile_age_exact">%1$d %2$s</string>
     <string name="pet_profile_age_range">%1$d–%2$d %3$s</string>
+    <string name="pet_history_age_before_birth">Date antérieure à la date de naissance</string>
     <plurals name="pet_profile_age_days" tools:ignore="ImpliedQuantity">
         <item quantity="one">jour</item>
         <item quantity="other">jours</item>

@@ -5,12 +5,14 @@ import com.palixander.weightogether.ui.text.UiText
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -34,6 +36,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performClick
@@ -51,11 +54,13 @@ import com.palixander.weightogether.charts.ChartScrollOffset
 import com.palixander.weightogether.charts.ChartSeries
 import com.palixander.weightogether.charts.ChartPoint
 import com.palixander.weightogether.core.reference.ReferenceBasis
+import com.palixander.weightogether.domain.PartialBirthDate
 import com.palixander.weightogether.domain.Pet
 import com.palixander.weightogether.domain.PetId
 import com.palixander.weightogether.domain.PetSex
 import com.palixander.weightogether.domain.reference.WeightReferenceUnavailableReason
 import com.palixander.weightogether.domain.reference.WeightReferenceProvenance
+import com.palixander.weightogether.ui.profiles.PetAgeGroupUi
 import com.palixander.weightogether.ui.profiles.PetHistoryCallbacks
 import com.palixander.weightogether.ui.profiles.PetHistoryContent
 import com.palixander.weightogether.ui.profiles.PetHistoryDeleteConfirmation
@@ -77,6 +82,7 @@ import com.palixander.weightogether.ui.profiles.PetHistoryBreedReferenceTimeline
 import com.palixander.weightogether.ui.reference.ReferenceSourceLauncher
 import java.time.Instant
 import java.time.LocalDate
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -1192,6 +1198,193 @@ class PetHistoryScreenUiTest {
             .assertTextEquals(comment)
     }
 
+    @Test fun ageGroupHeadersRenderForAdjacentGroupsWithoutChangingRows() {
+        val twoWeeks = PetAgeGroupUi("age:week:2:2", UiText.Raw("2 недели"))
+        val tenDays = PetAgeGroupUi("age:day:10:10", UiText.Raw("10 дней"))
+        val measurements = listOf(
+            row("m3").copy(ageGroup = twoWeeks),
+            row("m2").copy(ageGroup = twoWeeks),
+            row("m1").copy(ageGroup = tenDays),
+        )
+        setScreen(petStateWithBirthDate(PetHistoryContent.Multiple(measurements)))
+        scrollListToIndex(6)
+
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.ageHeader("m3"))
+            .assertIsDisplayed()
+            .assertTextEquals("2 недели")
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        composeRule.onAllNodesWithTag(PetProfileScreenTestTags.ageHeader("m2")).assertCountEquals(0)
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.ageHeader("m1"))
+            .assertIsDisplayed()
+            .assertTextEquals("10 дней")
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.measurement("m3"))
+            .assertContentDescriptionEquals("27.08.2026 15:00, 4,20 кг")
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Heading))
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.measurement("m1"))
+            .assertContentDescriptionEquals("27.08.2026 15:00, 4,20 кг")
+    }
+
+    @Test fun stickyAgeHeaderStaysAtTopOfScrollAreaUntilNextGroupDisplacesIt() {
+        val twoWeeks = PetAgeGroupUi("age:week:2:2", UiText.Raw("2 недели"))
+        val tenDays = PetAgeGroupUi("age:day:10:10", UiText.Raw("10 дней"))
+        val threeMonths = PetAgeGroupUi("age:month:3:3", UiText.Raw("3 месяца"))
+        val measurements = buildList {
+            add(row("mA").copy(ageGroup = twoWeeks))
+            add(row("mB1").copy(ageGroup = tenDays))
+            add(row("mB2").copy(ageGroup = tenDays))
+            (1..5).forEach { add(row("mC$it").copy(ageGroup = threeMonths)) }
+        }
+        val screenState = petStateWithBirthDate(PetHistoryContent.Multiple(measurements))
+        composeRule.setContent {
+            Box(Modifier.height(320.dp)) {
+                PetProfileScreen(screenState, callbacks(), PaddingValues(), {})
+            }
+        }
+
+        scrollListToIndex(6)
+        assertHeaderPinnedAtTop("mA")
+        val listTop = listTopPx()
+        composeRule.onAllNodesWithText("Измерения", useUnmergedTree = true).fetchSemanticsNodes().forEach { node ->
+            assertTrue("Section title must not be sticky", node.boundsInRoot.top < listTop - 1f)
+        }
+
+        scrollListToIndex(9)
+        assertHeaderPinnedAtTop("mB1")
+        assertHeaderNotPinnedAtTop("mA")
+
+        scrollListToIndex(10)
+        assertHeaderPinnedAtTop("mB1")
+
+        scrollListToIndex(11)
+        assertHeaderPinnedAtTop("mC1")
+        assertHeaderNotPinnedAtTop("mB1")
+    }
+
+    @Test fun showRemainingKeepsAgeGroupingWithoutDuplicateHeaderAtBoundary() {
+        val threeMonths = PetAgeGroupUi("age:month:3:3", UiText.Raw("3 месяца"))
+        val twoMonths = PetAgeGroupUi("age:month:2:2", UiText.Raw("2 месяца"))
+        val measurements = (1..12).map { index ->
+            row("m$index").copy(ageGroup = if (index <= 11) threeMonths else twoMonths)
+        }
+        val screenState = petStateWithBirthDate(PetHistoryContent.Multiple(measurements))
+        composeRule.setContent {
+            Box(Modifier.height(320.dp)) {
+                PetProfileScreen(screenState, callbacks(), PaddingValues(), {})
+            }
+        }
+
+        scrollListToIndex(17)
+        composeRule.onAllNodesWithTag(PetProfileScreenTestTags.measurement("m11")).assertCountEquals(0)
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.ShowRemaining)
+            .assertIsDisplayed()
+            .performClick()
+        composeRule.waitForIdle()
+
+        scrollListToIndex(17)
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.measurement("m11"))
+            .assertIsDisplayed()
+            .assertContentDescriptionEquals("27.08.2026 15:00, 4,20 кг")
+        composeRule.onAllNodesWithTag(PetProfileScreenTestTags.ageHeader("m11")).assertCountEquals(0)
+        assertHeaderPinnedAtTop("m1")
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.ageHeader("m12"))
+            .assertIsDisplayed()
+            .assertTextEquals("2 месяца")
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+    }
+
+    @Test fun petWithoutBirthDateRendersFlatRowsWithoutAgeHeaders() {
+        val measurements = listOf(row("m2"), row("m1"))
+        setScreen(state(PetHistoryContent.Multiple(measurements)))
+        scrollListToIndex(7)
+
+        composeRule.onAllNodes(hasAgeHeaderTag()).assertCountEquals(0)
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.measurement("m1"))
+            .assertIsDisplayed()
+            .assertContentDescriptionEquals("27.08.2026 15:00, 4,20 кг")
+        composeRule.onNodeWithText("Измерения", useUnmergedTree = true).assertExists()
+    }
+
+    @Test fun beforeBirthDateGroupIsLastAndUsesSameHeaderStyleAndHeadingSemantics() {
+        val twoWeeks = PetAgeGroupUi("age:week:2:2", UiText.Raw("2 недели"))
+        val beforeBirth = PetAgeGroupUi("before-birth-date", UiText.Raw("Дата раньше даты рождения"))
+        val measurements = listOf(
+            row("m2").copy(ageGroup = twoWeeks),
+            row("m1").copy(ageGroup = beforeBirth),
+        )
+        setScreen(petStateWithBirthDate(PetHistoryContent.Multiple(measurements)))
+        scrollListToIndex(6)
+
+        val ageHeader = composeRule.onNodeWithTag(PetProfileScreenTestTags.ageHeader("m2"))
+            .assertIsDisplayed()
+            .assertTextEquals("2 недели")
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        val beforeHeader = composeRule.onNodeWithTag(PetProfileScreenTestTags.ageHeader("m1"))
+            .assertIsDisplayed()
+            .assertTextEquals("Дата раньше даты рождения")
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        composeRule.waitForIdle()
+        val ageBounds = ageHeader.getUnclippedBoundsInRoot()
+        val beforeBounds = beforeHeader.getUnclippedBoundsInRoot()
+        assertTrue(beforeBounds.top > ageBounds.bottom)
+        assertEquals(
+            (ageBounds.bottom - ageBounds.top).value,
+            (beforeBounds.bottom - beforeBounds.top).value,
+            2f,
+        )
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.measurement("m1"))
+            .assertContentDescriptionEquals("27.08.2026 15:00, 4,20 кг")
+    }
+
+    @Test fun savedMeasurementInsideAgeGroupIsScrolledFocusedBelowStickyHeader() {
+        val twoWeeks = PetAgeGroupUi("age:week:2:2", UiText.Raw("2 недели"))
+        val tenDays = PetAgeGroupUi("age:day:10:10", UiText.Raw("10 дней"))
+        val measurements = buildList {
+            add(row("groupPeer").copy(ageGroup = twoWeeks))
+            add(row("target").copy(ageGroup = twoWeeks))
+            (1..8).forEach { add(row("later-$it").copy(ageGroup = tenDays)) }
+        }
+        var handled = 0
+        var screenState by mutableStateOf(
+            petStateWithBirthDate(PetHistoryContent.Multiple(measurements)).copy(
+                scrollToMeasurementId = "target",
+            ),
+        )
+        composeRule.setContent {
+            Box(Modifier.height(320.dp)) {
+                PetProfileScreen(
+                    state = screenState,
+                    callbacks = callbacks().copy(onScrollToMeasurementHandled = {
+                        handled++
+                        screenState = screenState.copy(scrollToMeasurementId = null)
+                    }),
+                    contentPadding = PaddingValues(),
+                    onStartMeasurement = {},
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.measurement("target"))
+            .assertIsDisplayed()
+            .assertIsFocused()
+        val listTop = listTopPx()
+        val header = requireNotNull(ageHeaderBoundsOrNull("groupPeer")) { "Sticky age header is not visible" }
+        assertTrue(
+            "Sticky header must be pinned at the top: ${header.top} vs $listTop",
+            abs(header.top - listTop) <= tolerancePx(),
+        )
+        val target = composeRule.onNodeWithTag(PetProfileScreenTestTags.measurement("target"))
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "Target row top ${target.top} must not be covered by sticky header bottom ${header.bottom}",
+            target.top >= header.bottom - tolerancePx(),
+        )
+        composeRule.runOnIdle { assertEquals(1, handled) }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { assertEquals(1, handled) }
+    }
+
     private fun setScreen(
         state: PetHistoryUiState,
         onPreset: (ChartRangePreset) -> Unit = {},
@@ -1243,6 +1436,54 @@ class PetHistoryScreenUiTest {
 
     private fun row(id: String, comment: String? = null) =
         PetHistoryMeasurementUi(id, 1, "27.08.2026 15:00", 4.2, "4,20 кг", comment = comment)
+
+    private fun petStateWithBirthDate(content: PetHistoryContent): PetHistoryUiState {
+        val base = state(content)
+        return base.copy(pet = base.pet?.copy(birthDate = PartialBirthDate.Day(LocalDate.of(2026, 1, 1))))
+    }
+
+    private fun shellTag() = PetProfileScreenTestTags.shell("pet-exact")
+
+    private fun listTopPx(): Float =
+        composeRule.onNodeWithTag(shellTag()).fetchSemanticsNode().boundsInRoot.top
+
+    private fun tolerancePx(): Float = with(composeRule.density) { 2.dp.toPx() }
+
+    private fun ageHeaderBoundsOrNull(key: String): Rect? =
+        composeRule.onAllNodesWithTag(PetProfileScreenTestTags.ageHeader(key))
+            .fetchSemanticsNodes().singleOrNull()?.boundsInRoot
+
+    private fun assertHeaderPinnedAtTop(key: String) {
+        composeRule.waitForIdle()
+        val listTop = listTopPx()
+        val bounds = requireNotNull(ageHeaderBoundsOrNull(key)) { "Age header $key is not composed" }
+        assertTrue(
+            "Header $key top ${bounds.top} must align with list top $listTop",
+            abs(bounds.top - listTop) <= tolerancePx(),
+        )
+    }
+
+    private fun assertHeaderNotPinnedAtTop(key: String) {
+        composeRule.waitForIdle()
+        val listTop = listTopPx()
+        ageHeaderBoundsOrNull(key)?.let { bounds ->
+            assertTrue(
+                "Header $key must not stay pinned at the top: ${bounds.top} vs $listTop",
+                abs(bounds.top - listTop) > tolerancePx(),
+            )
+        }
+    }
+
+    private fun scrollListToIndex(index: Int) {
+        composeRule.onNodeWithTag(shellTag())
+            .performSemanticsAction(SemanticsActions.ScrollToIndex) { it(index) }
+        composeRule.waitForIdle()
+    }
+
+    private fun hasAgeHeaderTag() = SemanticsMatcher("Node has age header test tag") { node ->
+        SemanticsProperties.TestTag in node.config &&
+            node.config[SemanticsProperties.TestTag].startsWith("pet-history-age-header-")
+    }
 
     private fun availableReference(basisLabel: String) = PetHistoryWeightReference.Available(
         basis = if (basisLabel.contains("породе")) ReferenceBasis.BREED else ReferenceBasis.WEIGHT_CATEGORY,

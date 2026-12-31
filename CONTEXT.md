@@ -45,6 +45,10 @@ _Avoid_: Approximate birth date
 The range of possible completed ages on an explicitly chosen date, derived from a partial birth date.
 _Avoid_: Estimated age, current age
 
+**Measurement age group (Возрастная группа замеров)**:
+Adjacent weight measurements of a pet with the same age on the measurement date. A measurement date before the earliest possible birth date forms a separate group and is not an age.
+_Avoid_: Age bucket, age range
+
 **Breed weight reference**:
 A published informational weight value for a particular breed, sex scope, and age scope. It describes the source population or breed standard and does not assess an individual pet's health.
 _Avoid_: Normal weight, ideal weight, weight target

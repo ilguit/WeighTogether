@@ -95,6 +95,41 @@ class PetModelsTest {
     }
 
     @Test
+    fun earliestPossibleBirthDateUsesPeriodStartForPartialDatesAndExactDayForDay() {
+        assertEquals(
+            LocalDate.of(2020, 1, 1),
+            PartialBirthDate.Year(Year.of(2020)).earliestPossibleBirthDate(),
+        )
+        assertEquals(
+            LocalDate.of(2020, 2, 1),
+            PartialBirthDate.Month(YearMonth.of(2020, 2)).earliestPossibleBirthDate(),
+        )
+        assertEquals(
+            LocalDate.of(2020, 2, 29),
+            PartialBirthDate.Day(LocalDate.of(2020, 2, 29)).earliestPossibleBirthDate(),
+        )
+    }
+
+    @Test
+    fun ageAtKeepsRejectingReferencesBeforeEarliestPossibleBirthDate() {
+        val referenceDate = LocalDate.of(2020, 1, 31)
+
+        assertThrows(IllegalArgumentException::class.java) {
+            PartialBirthDate.Year(Year.of(2020)).ageAt(LocalDate.of(2019, 12, 31))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            PartialBirthDate.Month(YearMonth.of(2020, 2)).ageAt(referenceDate)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            PartialBirthDate.Day(LocalDate.of(2020, 2, 1)).ageAt(referenceDate)
+        }
+
+        val onEarliestDate = PartialBirthDate.Month(YearMonth.of(2020, 1)).ageAt(LocalDate.of(2020, 1, 1))
+        assertEquals(LocalDate.of(2020, 1, 1), onEarliestDate.earliestBirthDate)
+        assertEquals(0, onEarliestDate.minimumDays)
+    }
+
+    @Test
     fun futurePartialAndExactBirthDatesAreRejectedAgainstExplicitReference() {
         val referenceDate = LocalDate.of(2024, 6, 15)
 
