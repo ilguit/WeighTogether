@@ -718,6 +718,40 @@ class PetMeasurementCoordinatorTest {
     }
 
     @Test
+    fun `begin save without comment stores null`() {
+        val token = start()
+        acceptAfterTransient(token, reading(70.0, second = 1, raw = "first"))
+        requireNotNull(acceptAfterTransient(token, reading(72.0, second = 2, raw = "second")))
+
+        val request = requireNotNull(coordinator.beginSave())
+
+        assertNull(request.comment)
+    }
+
+    @Test
+    fun `begin save normalizes comment`() {
+        val token = start()
+        acceptAfterTransient(token, reading(70.0, second = 1, raw = "first"))
+        requireNotNull(acceptAfterTransient(token, reading(72.0, second = 2, raw = "second")))
+
+        val request = requireNotNull(coordinator.beginSave("  После   прогулки  "))
+
+        assertEquals("После прогулки", request.comment)
+        assertEquals(PetMeasurementUiState.Saving(pet, 70.0, 72.0), states.last())
+    }
+
+    @Test
+    fun `begin save blank comment stores null`() {
+        val token = start()
+        acceptAfterTransient(token, reading(70.0, second = 1, raw = "first"))
+        requireNotNull(acceptAfterTransient(token, reading(72.0, second = 2, raw = "second")))
+
+        val request = requireNotNull(coordinator.beginSave("   \n\t "))
+
+        assertNull(request.comment)
+    }
+
+    @Test
     fun `cancel from result discards pending result and done cannot save it`() {
         val token = start()
         acceptAfterTransient(token, reading(70.0, second = 1, raw = "first"))

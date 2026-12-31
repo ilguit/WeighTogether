@@ -6,7 +6,9 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -17,8 +19,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import com.palixander.weightogether.domain.Pet
 import com.palixander.weightogether.domain.MeasurementOrigin
@@ -144,7 +148,7 @@ class PetMeasurementDialogUiTest {
                 state.value = PetMeasurementUiState.SelectingPet
             },
             onCancel = { cancelled++ },
-            onDone = { cancelled++ },
+            onDone = { _ -> cancelled++ },
         )
         composeRule.setContent {
             ScaleSyncTheme { PetMeasurementDialog(state.value, emptyList(), callbacks) }
@@ -241,6 +245,113 @@ class PetMeasurementDialogUiTest {
         composeRule.runOnIdle { assertEquals(1, cancelled) }
     }
 
+    @Test
+    fun resultCommentFieldPassesTypedTextToDone() {
+        val pet = pet("cat", "Луна")
+        val doneComments = mutableListOf<String>()
+        setDialog(
+            state = PetMeasurementUiState.Result(
+                pet = pet,
+                measuredAt = Instant.parse("2026-08-26T01:02:03Z"),
+                firstWeightKg = 60.0,
+                secondWeightKg = 63.75,
+                previousPetWeightKg = null,
+            ),
+            pets = emptyList(),
+            callbacks = callbacks(onDone = { doneComments += it }),
+        )
+        val label = InstrumentationRegistry.getInstrumentation().targetContext
+            .getString(R.string.measurement_comment_label)
+
+        composeRule.onNodeWithTag(PetMeasurementTestTags.Comment).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(label, useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag(PetMeasurementTestTags.Done).assertIsEnabled()
+        composeRule.onNodeWithTag(PetMeasurementTestTags.Comment).performScrollTo()
+            .performTextInput("После прогулки")
+        composeRule.onNodeWithTag(PetMeasurementTestTags.Done).performClick()
+        composeRule.runOnIdle { assertEquals(listOf("После прогулки"), doneComments) }
+    }
+
+    @Test
+    fun resultCommentTooLongShowsErrorAndDisablesDoneUntilValid() {
+        val pet = pet("cat", "Луна")
+        setDialog(
+            state = PetMeasurementUiState.Result(
+                pet = pet,
+                measuredAt = Instant.parse("2026-08-26T01:02:03Z"),
+                firstWeightKg = 60.0,
+                secondWeightKg = 63.75,
+                previousPetWeightKg = null,
+            ),
+            pets = emptyList(),
+            callbacks = callbacks(),
+        )
+        val tooLong = InstrumentationRegistry.getInstrumentation().targetContext
+            .getString(R.string.measurement_comment_too_long)
+
+        composeRule.onNodeWithTag(PetMeasurementTestTags.Comment).performScrollTo()
+            .performTextInput("x".repeat(201))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(tooLong, useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag(PetMeasurementTestTags.Done).assertIsNotEnabled()
+
+        composeRule.onNodeWithTag(PetMeasurementTestTags.Comment).performScrollTo()
+            .performTextReplacement("После прогулки")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(tooLong, useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithTag(PetMeasurementTestTags.Done).assertIsEnabled()
+    }
+
+    @Test
+    fun resultCommentCounterUsesNormalizedLength() {
+        val pet = pet("cat", "Луна")
+        setDialog(
+            state = PetMeasurementUiState.Result(
+                pet = pet,
+                measuredAt = Instant.parse("2026-08-26T01:02:03Z"),
+                firstWeightKg = 60.0,
+                secondWeightKg = 63.75,
+                previousPetWeightKg = null,
+            ),
+            pets = emptyList(),
+            callbacks = callbacks(),
+        )
+
+        composeRule.onNodeWithTag(PetMeasurementTestTags.Comment).performScrollTo()
+            .performTextInput("  a   b  ")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("3/200", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag(PetMeasurementTestTags.Done).assertIsEnabled()
+    }
+
+    @Test
+    fun commentFieldIsShownOnlyForResultState() {
+        val pet = pet("cat", "Луна")
+        val state = mutableStateOf<PetMeasurementUiState>(
+            PetMeasurementUiState.AwaitingFirstWeight(pet),
+        )
+        composeRule.setContent {
+            ScaleSyncTheme { PetMeasurementDialog(state.value, emptyList(), callbacks()) }
+        }
+
+        composeRule.onNodeWithTag(PetMeasurementTestTags.Comment).assertDoesNotExist()
+        composeRule.runOnIdle {
+            state.value = PetMeasurementUiState.AwaitingSecondWeight(pet, 72.5)
+        }
+        composeRule.onNodeWithTag(PetMeasurementTestTags.Comment).assertDoesNotExist()
+        composeRule.runOnIdle {
+            state.value = PetMeasurementUiState.Result(
+                pet = pet,
+                measuredAt = Instant.parse("2026-08-26T01:02:03Z"),
+                firstWeightKg = 60.0,
+                secondWeightKg = 63.75,
+                previousPetWeightKg = null,
+            )
+        }
+        composeRule.onNodeWithTag(PetMeasurementTestTags.Comment).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("0/200", useUnmergedTree = true).assertExists()
+    }
+
     private fun pressSystemBack() {
         // Apply state changes and register the current dialog's Back callback before injecting input.
         composeRule.waitForIdle()
@@ -264,7 +375,7 @@ class PetMeasurementDialogUiTest {
         onCreate: (String, PetSpecies) -> Unit = { _, _ -> },
         onStart: (PetId) -> Unit = {},
         onCancel: () -> Unit = {},
-        onDone: () -> Unit = {},
+        onDone: (String) -> Unit = {},
     ) = PetMeasurementCallbacks(
         onOpen,
         onShowCreate,

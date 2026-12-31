@@ -4,6 +4,7 @@ import com.palixander.weightogether.core.RawScaleMeasurement
 import com.palixander.weightogether.domain.Pet
 import com.palixander.weightogether.domain.PetId
 import com.palixander.weightogether.domain.PetMeasurement
+import com.palixander.weightogether.domain.normalizeMeasurementComment
 import java.time.Instant
 import kotlin.math.abs
 import com.palixander.weightogether.ui.text.UiText
@@ -153,6 +154,7 @@ internal data class PetMeasurementSaveRequest(
     val measuredAt: Instant,
     val firstWeightKg: Double,
     val secondWeightKg: Double,
+    val comment: String? = null,
 ) {
     val petWeightKg: Double get() = abs(secondWeightKg - firstWeightKg)
 }
@@ -370,14 +372,14 @@ internal class PetMeasurementCoordinator(
         }
     }
 
-    fun beginSave(): PetMeasurementSaveRequest? = synchronized(lock) {
+    fun beginSave(comment: String? = null): PetMeasurementSaveRequest? = synchronized(lock) {
         val active = operation ?: return null
         val first = active.first ?: return null
         val second = active.secondRequest ?: return null
         if (active.saving) return null
         active.saving = true
         setState(PetMeasurementUiState.Saving(active.pet, first.weightKg, second.secondWeightKg))
-        second
+        second.copy(comment = normalizeMeasurementComment(comment))
     }
 
     fun registerPetPacket(token: OperationToken, address: String, payload: ByteArray) {

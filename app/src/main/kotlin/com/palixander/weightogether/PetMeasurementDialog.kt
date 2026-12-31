@@ -11,8 +11,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -42,6 +46,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Dialog
@@ -49,10 +55,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
 import com.palixander.weightogether.ui.components.ScaleSyncIconButton
 import com.palixander.weightogether.ui.icons.ScaleSyncIcons
+import com.palixander.weightogether.domain.MEASUREMENT_COMMENT_MAX_LENGTH
 import com.palixander.weightogether.domain.PET_NAME_LENGTH
 import com.palixander.weightogether.domain.PetId
 import com.palixander.weightogether.domain.PetSpecies
 import com.palixander.weightogether.domain.PetWithLatestWeight
+import com.palixander.weightogether.domain.isValidMeasurementComment
+import com.palixander.weightogether.domain.normalizeMeasurementComment
 import com.palixander.weightogether.domain.normalizePetName
 import com.palixander.weightogether.measurements.formatMeasurementDateTime
 import java.util.Locale
@@ -70,6 +79,7 @@ internal object PetMeasurementTestTags {
     const val Cancel = "pet-measurement-cancel"
     const val FirstWeight = "pet-first-weight"
     const val Result = "pet-measurement-result"
+    const val Comment = "pet-measurement-comment"
     const val Done = "pet-measurement-done"
     const val BackToSelection = "pet-back-to-selection"
     const val Retry = "pet-measurement-retry"
@@ -82,11 +92,11 @@ internal data class PetMeasurementCallbacks(
     val onCreateAndStart: (String, PetSpecies) -> Unit,
     val onStart: (PetId) -> Unit,
     val onCancel: () -> Unit,
-    val onDone: () -> Unit,
+    val onDone: (String) -> Unit,
     val onRetry: () -> Unit,
 ) {
     companion object {
-        val None = PetMeasurementCallbacks({}, {}, { _, _ -> }, {}, {}, {}, {})
+        val None = PetMeasurementCallbacks({}, {}, { _, _ -> }, {}, {}, { _ -> }, {})
     }
 }
 
@@ -168,7 +178,7 @@ internal fun PetMeasurementDialog(
                     Text(stringResource(R.string.pet_measurement_back_to_selection))
                 }
                 is PetMeasurementUiState.Result -> TextButton(
-                    onClick = callbacks.onDone,
+                    onClick = { callbacks.onDone("") },
                     modifier = Modifier.testTag(PetMeasurementTestTags.Done),
                 ) {
                     Text(stringResource(R.string.action_done))
@@ -195,6 +205,9 @@ private fun PetMeasurementFullScreen(
 ) {
     val locale = currentAppLocale()
     val saving = state is PetMeasurementUiState.Saving
+    val resultKey = (state as? PetMeasurementUiState.Result)
+        ?.let { "${it.pet.id.value}:${it.measuredAt.toEpochMilli()}" }
+    var comment by rememberSaveable(resultKey) { mutableStateOf("") }
     val titleFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         titleFocus.requestFocus()
@@ -244,7 +257,8 @@ private fun PetMeasurementFullScreen(
                                     modifier = Modifier.weight(1f).testTag(PetMeasurementTestTags.Cancel),
                                 ) { Text(stringResource(R.string.action_cancel)) }
                                 Button(
-                                    onClick = callbacks.onDone,
+                                    onClick = { callbacks.onDone(comment) },
+                                    enabled = isValidMeasurementComment(comment),
                                     modifier = Modifier.weight(1f).testTag(PetMeasurementTestTags.Done),
                                 ) { Text(stringResource(R.string.action_done)) }
                             } else if (!saving) {
@@ -271,10 +285,18 @@ private fun PetMeasurementFullScreen(
                     is PetMeasurementUiState.ConnectionError -> state.pet
                     else -> return@Scaffold
                 }
+                val result = state is PetMeasurementUiState.Result
                 Column(
-                    Modifier.fillMaxSize().padding(padding).padding(horizontal = 24.dp),
+                    Modifier.fillMaxSize().padding(padding).then(
+                        if (result) {
+                            Modifier.imePadding().verticalScroll(rememberScrollState())
+                                .padding(horizontal = 24.dp, vertical = 16.dp)
+                        } else {
+                            Modifier.padding(horizontal = 24.dp)
+                        },
+                    ),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
+                    verticalArrangement = if (result) Arrangement.Top else Arrangement.Center,
                 ) {
                     Text(pet.displayName, style = MaterialTheme.typography.headlineLarge)
                     Spacer(Modifier.height(16.dp))
@@ -319,6 +341,39 @@ private fun PetMeasurementFullScreen(
                                 val prefix = if (delta > 0) "+" else ""
                                 Text(stringResource(R.string.pet_measurement_delta, prefix, formatPetWeight(delta, locale)))
                             }
+                            val commentInvalid = !isValidMeasurementComment(comment)
+                            val normalizedCommentLength = normalizeMeasurementComment(comment).orEmpty().length
+                            OutlinedTextField(
+                                value = comment,
+                                onValueChange = { comment = it },
+                                label = { Text(stringResource(R.string.measurement_comment_label)) },
+                                singleLine = false,
+                                minLines = 1,
+                                maxLines = 3,
+                                isError = commentInvalid,
+                                supportingText = {
+                                    if (commentInvalid) {
+                                        Text(
+                                            stringResource(R.string.measurement_comment_too_long),
+                                            color = MaterialTheme.colorScheme.error,
+                                        )
+                                    } else {
+                                        Text(
+                                            stringResource(
+                                                R.string.measurement_comment_counter,
+                                                normalizedCommentLength,
+                                                MEASUREMENT_COMMENT_MAX_LENGTH,
+                                            ),
+                                        )
+                                    }
+                                },
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Text,
+                                    imeAction = ImeAction.Done,
+                                ),
+                                modifier = Modifier.fillMaxWidth().padding(top = 16.dp)
+                                    .testTag(PetMeasurementTestTags.Comment),
+                            )
                         }
                         is PetMeasurementUiState.Saving -> {
                             CircularProgressIndicator()

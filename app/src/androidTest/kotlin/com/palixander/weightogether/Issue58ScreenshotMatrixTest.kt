@@ -256,7 +256,7 @@ class Issue58ScreenshotMatrixTest {
         PetMeasurementDialog(
             state = state,
             pets = emptyList(),
-            callbacks = PetMeasurementCallbacks({}, {}, { _, _ -> }, {}, {}, {}, {}),
+            callbacks = PetMeasurementCallbacks({}, {}, { _, _ -> }, {}, {}, { _ -> }, {}),
         )
     }
 
