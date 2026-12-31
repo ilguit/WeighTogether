@@ -165,6 +165,79 @@ abstract class HistoryIndicatorsTestCases {
         assertTrue(button.right <= edit.left)
     }
 
+    @Test
+    fun commentedPetMeasurementKeepsWeightAndIndicatorGeometryAndDismissPanelWorks() {
+        val origin = mutableStateOf(MeasurementOrigin.SCALE)
+        val edited = mutableStateOf(false)
+        val expanded = mutableStateOf(false)
+        val width = mutableStateOf(320.dp)
+        val fontScale = mutableStateOf(1f)
+        composeRule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale.value)) {
+                ScaleSyncTheme {
+                    Column(Modifier.width(width.value)) {
+                        ScaleSyncSurface(Modifier.testTag("pet-card")) {
+                            PetHistoryMeasurementDetails(
+                                measurement = pet(origin.value, edited.value, comment = "Комментарий к замеру"),
+                                actionsEnabled = true,
+                                onEdit = {},
+                                onDelete = {},
+                                expanded = expanded.value,
+                                onToggleExpanded = { expanded.value = !expanded.value },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        for (w in listOf(320.dp, 360.dp)) for (scale in listOf(1f, 2f)) {
+            composeRule.runOnIdle {
+                width.value = w
+                fontScale.value = scale
+                origin.value = MeasurementOrigin.SCALE
+                edited.value = false
+                expanded.value = false
+            }
+            val weightBounds = composeRule.onNodeWithTag("pet-history-weight-pet", true).getUnclippedBoundsInRoot()
+            val toggleBounds = composeRule.onNodeWithTag("pet-history-toggle-pet").getUnclippedBoundsInRoot()
+            assertTrue(toggleBounds.bottom - toggleBounds.top >= 48.dp)
+            val commentBounds = composeRule.onNodeWithTag("pet-history-comment-pet", true).getUnclippedBoundsInRoot()
+            assertTrue(commentBounds.right.value <= toggleBounds.right.value + 1f)
+            assertTrue(commentBounds.top.value >= toggleBounds.top.value && commentBounds.bottom.value <= toggleBounds.bottom.value)
+            for (o in MeasurementOrigin.entries) for (e in listOf(false, true)) {
+                composeRule.runOnIdle { origin.value = o; edited.value = e }
+                assertEquals(weightBounds, composeRule.onNodeWithTag("pet-history-weight-pet", true).getUnclippedBoundsInRoot())
+                val button = composeRule.onNodeWithTag("pet-history-pet-indicators")
+                if (o == MeasurementOrigin.MANUAL || e) {
+                    button.assertExists()
+                    val bounds = button.getUnclippedBoundsInRoot()
+                    assertEquals(if (o == MeasurementOrigin.MANUAL && e) 44.dp else 20.dp, bounds.right - bounds.left)
+                    assertEquals(24.dp, bounds.bottom - bounds.top)
+                } else button.assertDoesNotExist()
+            }
+            composeRule.runOnIdle { origin.value = MeasurementOrigin.MANUAL; edited.value = true }
+            composeRule.onNodeWithTag("pet-history-toggle-pet").performClick()
+            composeRule.onNodeWithTag("pet-history-comment-full-pet").assertIsDisplayed()
+            composeRule.onNodeWithTag("pet-history-comment-pet", true).assertDoesNotExist()
+            val expandedWeightBounds = composeRule.onNodeWithTag("pet-history-weight-pet", true).getUnclippedBoundsInRoot()
+            assertEquals(weightBounds.right - weightBounds.left, expandedWeightBounds.right - expandedWeightBounds.left)
+            val expandedIndicatorBounds = composeRule.onNodeWithTag("pet-history-pet-indicators").getUnclippedBoundsInRoot()
+            assertEquals(44.dp, expandedIndicatorBounds.right - expandedIndicatorBounds.left)
+            assertEquals(24.dp, expandedIndicatorBounds.bottom - expandedIndicatorBounds.top)
+            assertTrue(expandedWeightBounds.top < expandedIndicatorBounds.bottom && expandedWeightBounds.bottom > expandedIndicatorBounds.top)
+            assertTrue(expandedWeightBounds.right <= expandedIndicatorBounds.left)
+            composeRule.runOnIdle { expanded.value = false }
+
+            val petButton = composeRule.onNodeWithTag("pet-history-pet-indicators")
+            petButton.performClick()
+            composeRule.onNodeWithText("Введено вручную. Изменено вручную").assertIsDisplayed()
+            composeRule.onNodeWithTag("pet-history-pet-indicators-dismiss").performClick()
+            petButton.assertIsFocused()
+            composeRule.runOnIdle { assertEquals(false, expanded.value) }
+        }
+    }
+
     private fun assertAdjacent(leadingTag: String, indicatorTag: String) {
         val leading = composeRule.onNodeWithTag(leadingTag, true).getUnclippedBoundsInRoot()
         val indicator = composeRule.onNodeWithTag(indicatorTag).getUnclippedBoundsInRoot()
@@ -181,6 +254,6 @@ internal fun human(origin: MeasurementOrigin, edited: Boolean) = MeasurementUiIt
         origin = origin, isManuallyEdited = edited,
     )
 
-internal fun pet(origin: MeasurementOrigin, edited: Boolean) = PetHistoryMeasurementUi(
-        "pet", 1_789_000_000, "09.09.2026, 12:00", 4.125, "4,125 кг", origin, edited,
+internal fun pet(origin: MeasurementOrigin, edited: Boolean, comment: String? = null) = PetHistoryMeasurementUi(
+        "pet", 1_789_000_000, "09.09.2026, 12:00", 4.125, "4,125 кг", origin, edited, comment,
     )
