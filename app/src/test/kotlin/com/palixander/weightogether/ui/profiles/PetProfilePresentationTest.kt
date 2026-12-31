@@ -88,6 +88,34 @@ class PetProfilePresentationTest {
     }
 
     @Test
+    fun `adult month precision profile summary rounds age to years`() {
+        val birthDate = PartialBirthDate.Month(YearMonth.of(2020, 5))
+
+        fun ageValue(referenceDate: LocalDate): UiText {
+            val summary = petProfileSummary(pet(birthDate = birthDate), catalog, referenceDate)
+            val ageItem = summary.items.single {
+                (it.label as UiText.Resource).id == R.string.pet_profile_age
+            }
+            return ageItem.value
+        }
+
+        assertEquals(
+            UiText.Resource(
+                R.string.pet_profile_age_exact,
+                listOf(6L, UiText.Plural(R.plurals.pet_profile_age_years, 6)),
+            ),
+            ageValue(LocalDate.of(2026, 7, 31)),
+        )
+        assertEquals(
+            UiText.Resource(
+                R.string.pet_profile_age_range,
+                listOf(5L, 6L, UiText.Plural(R.plurals.pet_profile_age_years, 6)),
+            ),
+            ageValue(LocalDate.of(2026, 5, 15)),
+        )
+    }
+
+    @Test
     fun `unavailable breed id stays visible as factual value`() {
         val summary = petProfileSummary(pet(breedId = BreedId("retired:cat:very-long-id")), catalog)
         assertEquals(UiText.Resource(R.string.pet_profile_breed), summary.items.single().label)
