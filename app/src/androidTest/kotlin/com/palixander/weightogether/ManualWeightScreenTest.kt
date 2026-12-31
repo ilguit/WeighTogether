@@ -211,10 +211,36 @@ class ManualWeightScreenTest {
         compose.onNodeWithTag(ManualWeightTags.Comment).assertTextContains("Valid comment")
     }
 
-    @Test fun commentHiddenForPetOwner() {
-        val draft = draft().copy(owner = ManualWeightOwner.Pet(com.palixander.weightogether.domain.PetId("synthetic-retention-pet")))
-        compose.setContent { ScaleSyncTheme { ManualWeightScreen(draft, {}, {}, {}, {}, {}, {}, {}, {}) } }
-        compose.onNodeWithTag(ManualWeightTags.Comment).assertDoesNotExist()
+    @Test fun commentFieldShownAndValidatedForPetOwner() {
+        val commentTooLongMessage = compose.activity.getString(R.string.manual_weight_comment_too_long)
+        val pet = ManualWeightOwner.Pet(com.palixander.weightogether.domain.PetId("synthetic-retention-pet"))
+        compose.setContent {
+            var value by remember { mutableStateOf(draft().copy(owner = pet)) }
+            ScaleSyncTheme {
+                ManualWeightScreen(
+                    draft = value,
+                    onWeightChanged = { value = value.copy(weight = it) },
+                    onCommentChanged = { value = value.copy(comment = it) },
+                    onDateChanged = {},
+                    onTimeChanged = {},
+                    onSave = {},
+                    onConfirmDuplicate = {},
+                    onDismissDuplicate = {},
+                    onBack = {},
+                )
+            }
+        }
+        compose.onNodeWithTag(ManualWeightTags.Comment).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag(ManualWeightTags.Weight).performScrollTo().performTextInput("4,125")
+        compose.onNodeWithTag(ManualWeightTags.Comment).performScrollTo().performTextInput("x".repeat(201))
+        compose.waitForIdle()
+        compose.onNodeWithText(commentTooLongMessage, useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag(ManualWeightTags.Save).performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithTag(ManualWeightTags.Comment).performScrollTo().performTextReplacement("После прогулки")
+        compose.waitForIdle()
+        compose.onNodeWithText(commentTooLongMessage, useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag(ManualWeightTags.Comment).assertTextContains("После прогулки")
+        compose.onNodeWithTag(ManualWeightTags.Save).performScrollTo().assertIsEnabled()
     }
 
     @Test fun commentWithOuterSpacesWithinLimitKeepsSaveEnabled() {
