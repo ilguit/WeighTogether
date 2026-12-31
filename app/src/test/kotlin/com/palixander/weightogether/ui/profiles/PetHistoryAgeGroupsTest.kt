@@ -87,6 +87,111 @@ class PetHistoryAgeGroupsTest {
     }
 
     @Test
+    fun `adult month precision rounds to exact years`() {
+        val birthDate = PartialBirthDate.Month(YearMonth.of(2020, 5))
+        val referenceDate = LocalDate.of(2026, 7, 31)
+
+        val group = petAgeGroup(birthDate, referenceDate)
+
+        assertEquals(groupKey("year", 6L, 6L), group.key)
+        val expectedTitle = UiText.Resource(
+            R.string.pet_profile_age_exact,
+            listOf(6L, UiText.Plural(R.plurals.pet_profile_age_years, 6)),
+        )
+        assertEquals(expectedTitle, group.title)
+        assertEquals(expectedTitle, petAgeLabel(birthDate, referenceDate))
+    }
+
+    @Test
+    fun `adult month precision rounds to a year range`() {
+        val birthDate = PartialBirthDate.Month(YearMonth.of(2020, 5))
+        val referenceDate = LocalDate.of(2026, 5, 15)
+
+        val group = petAgeGroup(birthDate, referenceDate)
+
+        assertEquals(groupKey("year", 5L, 6L), group.key)
+        val expectedTitle = UiText.Resource(
+            R.string.pet_profile_age_range,
+            listOf(5L, 6L, UiText.Plural(R.plurals.pet_profile_age_years, 6)),
+        )
+        assertEquals(expectedTitle, group.title)
+        assertEquals(expectedTitle, petAgeLabel(birthDate, referenceDate))
+    }
+
+    @Test
+    fun `month precision switches from months to years at twenty four months`() {
+        val birthDate = PartialBirthDate.Month(YearMonth.of(2024, 5))
+
+        // Just below the threshold the age is still shown in months. The minimum is
+        // 22 complete months because the latest possible birth date is 2024-05-31
+        // (ChronoUnit.MONTHS between 2024-05-31 and 2026-04-30 is 22, while
+        // between the earliest date 2024-05-01 and 2026-04-30 it is 23).
+        val belowThreshold = petAgeGroup(birthDate, LocalDate.of(2026, 4, 30))
+        assertEquals(groupKey("month", 22L, 23L), belowThreshold.key)
+        assertEquals(
+            UiText.Resource(
+                R.string.pet_profile_age_range,
+                listOf(22L, 23L, UiText.Plural(R.plurals.pet_profile_age_months, 23)),
+            ),
+            belowThreshold.title,
+        )
+        assertEquals(belowThreshold.title, petAgeLabel(birthDate, LocalDate.of(2026, 4, 30)))
+
+        // At the threshold (maximum 24 months) the age switches to years, with a
+        // minimum of 1 year -- never a "0-1 year" range.
+        val atThreshold = petAgeGroup(birthDate, LocalDate.of(2026, 5, 1))
+        assertEquals(groupKey("year", 1L, 2L), atThreshold.key)
+        assertEquals(
+            UiText.Resource(
+                R.string.pet_profile_age_range,
+                listOf(1L, 2L, UiText.Plural(R.plurals.pet_profile_age_years, 2)),
+            ),
+            atThreshold.title,
+        )
+        assertEquals(atThreshold.title, petAgeLabel(birthDate, LocalDate.of(2026, 5, 1)))
+
+        val atTwoYears = petAgeGroup(birthDate, LocalDate.of(2026, 5, 31))
+        assertEquals(groupKey("year", 2L, 2L), atTwoYears.key)
+        assertEquals(
+            UiText.Resource(
+                R.string.pet_profile_age_exact,
+                listOf(2L, UiText.Plural(R.plurals.pet_profile_age_years, 2)),
+            ),
+            atTwoYears.title,
+        )
+        assertEquals(atTwoYears.title, petAgeLabel(birthDate, LocalDate.of(2026, 5, 31)))
+    }
+
+    @Test
+    fun `young month precision keeps months below the year threshold`() {
+        val youngGroup = petAgeGroup(
+            PartialBirthDate.Month(YearMonth.of(2024, 5)),
+            LocalDate.of(2024, 6, 15),
+        )
+        assertEquals(groupKey("month", 0L, 1L), youngGroup.key)
+        assertEquals(
+            UiText.Resource(
+                R.string.pet_profile_age_range,
+                listOf(0L, 1L, UiText.Plural(R.plurals.pet_profile_age_months, 1)),
+            ),
+            youngGroup.title,
+        )
+
+        val newbornGroup = petAgeGroup(
+            PartialBirthDate.Month(YearMonth.of(2026, 2)),
+            LocalDate.of(2026, 2, 1),
+        )
+        assertEquals(groupKey("month", 0L, 0L), newbornGroup.key)
+        assertEquals(
+            UiText.Resource(
+                R.string.pet_profile_age_exact,
+                listOf(0L, UiText.Plural(R.plurals.pet_profile_age_months, 0)),
+            ),
+            newbornGroup.title,
+        )
+    }
+
+    @Test
     fun `dates before the earliest possible birth date form a separate non age group`() {
         val cases = listOf(
             PartialBirthDate.Day(LocalDate.of(2026, 1, 10)) to LocalDate.of(2026, 1, 9),
@@ -178,6 +283,62 @@ class PetHistoryAgeGroupsTest {
             ),
             petHistoryListEntries(rows),
         )
+    }
+
+    @Test
+    fun `history groups adult month measurements in the same rounded year under one header`() {
+        val birthDate = PartialBirthDate.Month(YearMonth.of(2020, 5))
+        val (content, _) = petHistoryPresentation(
+            listOf(
+                measurement("newer", "2026-07-31T10:00:00Z"),
+                measurement("older", "2026-06-20T10:00:00Z"),
+            ),
+            ChartDateRange(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 12, 31)),
+            ZoneOffset.UTC,
+            Locale.US,
+            birthDate = birthDate,
+        )
+
+        val rows = (content as PetHistoryContent.Multiple).measurements
+        assertEquals(listOf("newer", "older"), rows.map { it.id })
+        assertTrue(rows.all { it.ageGroup?.key == groupKey("year", 6L, 6L) })
+        assertEquals(rows[0].ageGroup, rows[1].ageGroup)
+
+        val entries = petHistoryListEntries(rows)
+        val headers = entries.filterIsInstance<PetHistoryListEntry.AgeHeader>()
+        assertEquals(1, headers.size)
+        assertEquals(groupKey("year", 6L, 6L), headers.single().group.key)
+        assertEquals(petAgeGroup(birthDate, LocalDate.of(2026, 7, 31)).title, headers.single().group.title)
+        assertEquals("newer", headers.single().firstMeasurementId)
+    }
+
+    @Test
+    fun `history splits adult month measurements across the rounded year boundary into two headers`() {
+        val birthDate = PartialBirthDate.Month(YearMonth.of(2020, 5))
+        val (content, _) = petHistoryPresentation(
+            listOf(
+                measurement("after-boundary", "2026-06-20T10:00:00Z"),
+                measurement("before-boundary", "2026-03-15T10:00:00Z"),
+            ),
+            ChartDateRange(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 12, 31)),
+            ZoneOffset.UTC,
+            Locale.US,
+            birthDate = birthDate,
+        )
+
+        val rows = (content as PetHistoryContent.Multiple).measurements
+        assertEquals(listOf("after-boundary", "before-boundary"), rows.map { it.id })
+        assertEquals(groupKey("year", 6L, 6L), rows[0].ageGroup?.key)
+        assertEquals(groupKey("year", 5L, 5L), rows[1].ageGroup?.key)
+
+        val entries = petHistoryListEntries(rows)
+        val headers = entries.filterIsInstance<PetHistoryListEntry.AgeHeader>()
+        assertEquals(2, headers.size)
+        assertEquals(
+            listOf(groupKey("year", 6L, 6L), groupKey("year", 5L, 5L)),
+            headers.map { it.group.key },
+        )
+        assertEquals(listOf("after-boundary", "before-boundary"), headers.map { it.firstMeasurementId })
     }
 
     @Test
