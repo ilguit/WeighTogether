@@ -190,7 +190,7 @@ class PetHistoryScreenUiTest {
             val nextId = PetId("another-pet")
             screenState = screenState.copy(
                 petId = nextId,
-                pet = screenState.pet?.copy(id = nextId, displayName = "Луна"),
+                pet = screenState.pet?.copy(id = nextId, displayName = "Луна", normalizedName = "луна"),
             )
         }
 
@@ -1015,7 +1015,7 @@ class PetHistoryScreenUiTest {
             val nextId = PetId("another-pet")
             screenState = screenState.copy(
                 petId = nextId,
-                pet = screenState.pet?.copy(id = nextId, displayName = "Луна"),
+                pet = screenState.pet?.copy(id = nextId, displayName = "Луна", normalizedName = "луна"),
             )
         }
 
@@ -1076,14 +1076,10 @@ class PetHistoryScreenUiTest {
         val toggle = composeRule.onNodeWithTag(PetProfileScreenTestTags.toggleMeasurement("one"))
         toggle.assertHeightIsAtLeast(48.dp)
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, collapsedState))
-        composeRule.runOnIdle {
-            assertEquals(expandLabel, toggle.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
-        }
+        assertEquals(expandLabel, toggle.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
         toggle.performClick()
         toggle.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, expandedState))
-        composeRule.runOnIdle {
-            assertEquals(collapseLabel, toggle.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
-        }
+        assertEquals(collapseLabel, toggle.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
         toggle.performClick()
         toggle.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, collapsedState))
 
@@ -1112,8 +1108,9 @@ class PetHistoryScreenUiTest {
             }
         }
 
+        composeRule.onNodeWithTag(PetProfileScreenTestTags.shell("pet-exact"))
+            .performSemanticsAction(SemanticsActions.ScrollToIndex) { it(6) }
         composeRule.onNodeWithTag("pet-history-weight-one", useUnmergedTree = true).assertExists()
-        composeRule.onNodeWithTag(PetProfileScreenTestTags.measurement("one")).performScrollTo()
         val collapsedLayouts = mutableListOf<TextLayoutResult>()
         composeRule.onNodeWithTag(PetProfileScreenTestTags.comment("one"), useUnmergedTree = true)
             .assertIsDisplayed()

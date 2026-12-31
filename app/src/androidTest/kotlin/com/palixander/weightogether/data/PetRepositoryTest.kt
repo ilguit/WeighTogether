@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.palixander.weightogether.domain.NewPet
+import com.palixander.weightogether.domain.PetMeasurement
 import com.palixander.weightogether.domain.BreedId
 import com.palixander.weightogether.domain.PartialBirthDate
 import com.palixander.weightogether.domain.PetSex
@@ -17,12 +18,15 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.Year
 import java.time.YearMonth
+import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -55,7 +59,12 @@ class PetRepositoryTest {
     fun heightUpdatesPersistWithoutChangingWeightHistory() = runBlocking {
         val repository = RoomPetRepository(database)
         val pet = repository.createPet(NewPet("Cat", PetSpecies.CAT, heightCm = 25.5))
-        val measurement = repository.recordCompletedMeasurement(pet.id, Instant.now(), 70.0, 74.0)
+        val measurement = repository.recordCompletedMeasurement(
+            pet.id,
+            Instant.now().truncatedTo(ChronoUnit.SECONDS),
+            70.0,
+            74.0,
+        )
         assertEquals(25.5, repository.observePets().first().single().pet.heightCm!!, 0.0)
         val update = PetUpdate(pet.id, "Cat", PetSpecies.CAT, heightCm = 30.0)
         repository.updatePet(update)
@@ -177,15 +186,19 @@ class PetRepositoryTest {
             newId = { ids.removeFirst() },
         )
         val pet = repository.createPet(NewPet("Луна", PetSpecies.DOG))
-        val emissions = async(start = CoroutineStart.UNDISPATCHED) {
-            repository.observeMeasurements(pet.id).take(2).toList()
+        val emissions = Channel<List<PetMeasurement>>(Channel.BUFFERED)
+        val collector = async(start = CoroutineStart.UNDISPATCHED) {
+            repository.observeMeasurements(pet.id).take(2).collect { emissions.send(it) }
         }
+
+        val first = withTimeout(5_000) { emissions.receive() }
+        assertEquals(emptyList<Any>(), first)
 
         repository.recordCompletedMeasurement(pet.id, Instant.ofEpochSecond(10), 70.0, 74.0)
 
-        val history = emissions.await()
-        assertEquals(emptyList<Any>(), history.first())
-        assertEquals(listOf("measurement"), history.last().map { it.id })
+        val second = withTimeout(5_000) { emissions.receive() }
+        assertEquals(listOf("measurement"), second.map { it.id })
+        collector.await()
     }
 
     @Test
