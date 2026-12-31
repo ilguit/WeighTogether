@@ -201,10 +201,11 @@ abstract class HistoryIndicatorsTestCases {
             }
             val weightBounds = composeRule.onNodeWithTag("pet-history-weight-pet", true).getUnclippedBoundsInRoot()
             val toggleBounds = composeRule.onNodeWithTag("pet-history-toggle-pet").getUnclippedBoundsInRoot()
-            assertTrue(toggleBounds.bottom - toggleBounds.top >= 48.dp)
+            // Device densities may round dp sizes to whole pixels (e.g. 20dp = 20.19dp at 420dpi).
+            assertTrue(toggleBounds.bottom - toggleBounds.top >= 48.dp - 1.dp)
             val commentBounds = composeRule.onNodeWithTag("pet-history-comment-pet", true).getUnclippedBoundsInRoot()
             assertTrue(commentBounds.right.value <= toggleBounds.right.value + 1f)
-            assertTrue(commentBounds.top.value >= toggleBounds.top.value && commentBounds.bottom.value <= toggleBounds.bottom.value)
+            assertTrue(commentBounds.top.value >= toggleBounds.top.value - 1f && commentBounds.bottom.value <= toggleBounds.bottom.value + 1f)
             for (o in MeasurementOrigin.entries) for (e in listOf(false, true)) {
                 composeRule.runOnIdle { origin.value = o; edited.value = e }
                 assertEquals(weightBounds, composeRule.onNodeWithTag("pet-history-weight-pet", true).getUnclippedBoundsInRoot())
@@ -212,8 +213,8 @@ abstract class HistoryIndicatorsTestCases {
                 if (o == MeasurementOrigin.MANUAL || e) {
                     button.assertExists()
                     val bounds = button.getUnclippedBoundsInRoot()
-                    assertEquals(if (o == MeasurementOrigin.MANUAL && e) 44.dp else 20.dp, bounds.right - bounds.left)
-                    assertEquals(24.dp, bounds.bottom - bounds.top)
+                    assertEquals(if (o == MeasurementOrigin.MANUAL && e) 44f else 20f, (bounds.right - bounds.left).value, 1f)
+                    assertEquals(24f, (bounds.bottom - bounds.top).value, 1f)
                 } else button.assertDoesNotExist()
             }
             composeRule.runOnIdle { origin.value = MeasurementOrigin.MANUAL; edited.value = true }
@@ -221,12 +222,16 @@ abstract class HistoryIndicatorsTestCases {
             composeRule.onNodeWithTag("pet-history-comment-full-pet").assertIsDisplayed()
             composeRule.onNodeWithTag("pet-history-comment-pet", true).assertDoesNotExist()
             val expandedWeightBounds = composeRule.onNodeWithTag("pet-history-weight-pet", true).getUnclippedBoundsInRoot()
-            assertEquals(weightBounds.right - weightBounds.left, expandedWeightBounds.right - expandedWeightBounds.left)
+            assertEquals(
+                (weightBounds.right - weightBounds.left).value,
+                (expandedWeightBounds.right - expandedWeightBounds.left).value,
+                1f,
+            )
             val expandedIndicatorBounds = composeRule.onNodeWithTag("pet-history-pet-indicators").getUnclippedBoundsInRoot()
-            assertEquals(44.dp, expandedIndicatorBounds.right - expandedIndicatorBounds.left)
-            assertEquals(24.dp, expandedIndicatorBounds.bottom - expandedIndicatorBounds.top)
+            assertEquals(44f, (expandedIndicatorBounds.right - expandedIndicatorBounds.left).value, 1f)
+            assertEquals(24f, (expandedIndicatorBounds.bottom - expandedIndicatorBounds.top).value, 1f)
             assertTrue(expandedWeightBounds.top < expandedIndicatorBounds.bottom && expandedWeightBounds.bottom > expandedIndicatorBounds.top)
-            assertTrue(expandedWeightBounds.right <= expandedIndicatorBounds.left)
+            assertTrue(expandedWeightBounds.right.value <= expandedIndicatorBounds.left.value + 1f)
             composeRule.runOnIdle { expanded.value = false }
 
             val petButton = composeRule.onNodeWithTag("pet-history-pet-indicators")

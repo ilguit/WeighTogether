@@ -637,10 +637,10 @@ internal fun PetHistoryMeasurementDetails(
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = ScaleSyncDimensions.TouchTarget)
+                        .then(toggleFocusModifier)
                         .clickable(role = Role.Button, onClickLabel = toggleLabel) { onToggleExpanded() }
                         .semantics { stateDescription = expansionState }
-                        .testTag(PetProfileScreenTestTags.toggleMeasurement(measurement.id))
-                        .then(toggleFocusModifier),
+                        .testTag(PetProfileScreenTestTags.toggleMeasurement(measurement.id)),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
