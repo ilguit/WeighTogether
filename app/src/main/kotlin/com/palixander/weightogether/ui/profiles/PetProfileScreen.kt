@@ -638,6 +638,9 @@ internal fun PetHistoryMeasurementDetails(
                         .weight(1f)
                         .heightIn(min = ScaleSyncDimensions.TouchTarget)
                         .then(toggleFocusModifier)
+                        // clickable's own focus target is delegated two levels deep and is not found
+                        // by FocusRequester, so the toggle needs an explicit focus target here.
+                        .focusable()
                         .clickable(role = Role.Button, onClickLabel = toggleLabel) { onToggleExpanded() }
                         .semantics { stateDescription = expansionState }
                         .testTag(PetProfileScreenTestTags.toggleMeasurement(measurement.id)),

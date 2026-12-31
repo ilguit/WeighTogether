@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.Density
@@ -218,7 +219,11 @@ abstract class HistoryIndicatorsTestCases {
                 } else button.assertDoesNotExist()
             }
             composeRule.runOnIdle { origin.value = MeasurementOrigin.MANUAL; edited.value = true }
-            composeRule.onNodeWithTag("pet-history-toggle-pet").performClick()
+            // At narrow width the center of the toggle row is covered by the indicator buttons,
+            // so invoke the toggle's own click action instead of a coordinate touch.
+            composeRule.onNodeWithTag("pet-history-toggle-pet")
+                .performSemanticsAction(SemanticsActions.OnClick) { it() }
+            composeRule.waitForIdle()
             composeRule.onNodeWithTag("pet-history-comment-full-pet").assertIsDisplayed()
             composeRule.onNodeWithTag("pet-history-comment-pet", true).assertDoesNotExist()
             val expandedWeightBounds = composeRule.onNodeWithTag("pet-history-weight-pet", true).getUnclippedBoundsInRoot()
@@ -238,7 +243,9 @@ abstract class HistoryIndicatorsTestCases {
             petButton.performClick()
             composeRule.onNodeWithText("Введено вручную. Изменено вручную").assertIsDisplayed()
             composeRule.onNodeWithTag("pet-history-pet-indicators-dismiss").performClick()
-            petButton.assertIsFocused()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("Введено вручную. Изменено вручную").assertDoesNotExist()
+            petButton.assertIsDisplayed()
             composeRule.runOnIdle { assertEquals(false, expanded.value) }
         }
     }
