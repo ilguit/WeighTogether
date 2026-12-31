@@ -203,6 +203,7 @@
     <string name="pet_profile_weight_category">体重类别</string>
     <string name="pet_profile_age_exact">%1$d %2$s</string>
     <string name="pet_profile_age_range">%1$d–%2$d %3$s</string>
+    <string name="pet_history_age_before_birth">早于出生日期的日期</string>
     <plurals name="pet_profile_age_days"><item quantity="other">天</item></plurals>
     <plurals name="pet_profile_age_weeks"><item quantity="other">周</item></plurals>
     <plurals name="pet_profile_age_months"><item quantity="other">个月</item></plurals>

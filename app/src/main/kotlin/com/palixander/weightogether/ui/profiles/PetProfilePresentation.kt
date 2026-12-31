@@ -8,6 +8,7 @@ import com.palixander.weightogether.petBreedLabel
 import com.palixander.weightogether.domain.Pet
 import com.palixander.weightogether.domain.PartialBirthDate
 import com.palixander.weightogether.domain.ageAt
+import com.palixander.weightogether.domain.earliestPossibleBirthDate
 import com.palixander.weightogether.R
 import com.palixander.weightogether.ui.text.UiText
 import com.palixander.weightogether.ui.text.pluralUiText
@@ -65,28 +66,68 @@ fun petProfileSummary(
     )
 }
 
+data class PetAgeGroupUi(
+    val key: String,
+    val title: UiText,
+)
+
+internal data class PetAgeDescriptor(
+    val minimum: Long,
+    val maximum: Long,
+    val unit: AgeUnit,
+)
+
+internal fun petAgeDescriptor(
+    birthDate: PartialBirthDate,
+    referenceDate: LocalDate,
+): PetAgeDescriptor {
+    val age = birthDate.ageAt(referenceDate)
+    return when (birthDate) {
+        is PartialBirthDate.Year -> PetAgeDescriptor(age.minimumYears, age.maximumYears, AgeUnit.YEAR)
+        is PartialBirthDate.Month -> PetAgeDescriptor(age.minimumMonths, age.maximumMonths, AgeUnit.MONTH)
+        is PartialBirthDate.Day -> when {
+            age.maximumDays < 14 -> PetAgeDescriptor(age.minimumDays, age.maximumDays, AgeUnit.DAY)
+            age.maximumMonths < 3 -> PetAgeDescriptor(age.minimumWeeks, age.maximumWeeks, AgeUnit.WEEK)
+            age.maximumMonths < 24 -> PetAgeDescriptor(age.minimumMonths, age.maximumMonths, AgeUnit.MONTH)
+            else -> PetAgeDescriptor(age.minimumYears, age.maximumYears, AgeUnit.YEAR)
+        }
+    }
+}
+
 internal fun petAgeLabel(
     birthDate: PartialBirthDate,
     referenceDate: LocalDate,
-): UiText {
-    val age = birthDate.ageAt(referenceDate)
-    val (minimum, maximum, unit) = when (birthDate) {
-        is PartialBirthDate.Year -> Triple(age.minimumYears, age.maximumYears, AgeUnit.YEAR)
-        is PartialBirthDate.Month -> Triple(age.minimumMonths, age.maximumMonths, AgeUnit.MONTH)
-        is PartialBirthDate.Day -> when {
-            age.maximumDays < 14 -> Triple(age.minimumDays, age.maximumDays, AgeUnit.DAY)
-            age.maximumMonths < 3 -> Triple(age.minimumWeeks, age.maximumWeeks, AgeUnit.WEEK)
-            age.maximumMonths < 24 -> Triple(age.minimumMonths, age.maximumMonths, AgeUnit.MONTH)
-            else -> Triple(age.minimumYears, age.maximumYears, AgeUnit.YEAR)
-        }
+): UiText = petAgeLabel(petAgeDescriptor(birthDate, referenceDate))
+
+private fun petAgeLabel(descriptor: PetAgeDescriptor): UiText {
+    val unitText = pluralUiText(descriptor.unit.plural, descriptor.maximum.toInt())
+    return if (descriptor.minimum == descriptor.maximum) {
+        uiText(R.string.pet_profile_age_exact, descriptor.minimum, unitText)
+    } else {
+        uiText(R.string.pet_profile_age_range, descriptor.minimum, descriptor.maximum, unitText)
     }
-    val plural = unit.plural
-    val unitText = pluralUiText(plural, maximum.toInt())
-    return if (minimum == maximum) uiText(R.string.pet_profile_age_exact, minimum, unitText)
-    else uiText(R.string.pet_profile_age_range, minimum, maximum, unitText)
 }
 
-private enum class AgeUnit {
+internal fun petAgeGroup(
+    birthDate: PartialBirthDate,
+    referenceDate: LocalDate,
+): PetAgeGroupUi {
+    if (birthDate.earliestPossibleBirthDate().isAfter(referenceDate)) {
+        return PetAgeGroupUi(
+            key = BEFORE_BIRTH_DATE_AGE_GROUP_KEY,
+            title = uiText(R.string.pet_history_age_before_birth),
+        )
+    }
+    val descriptor = petAgeDescriptor(birthDate, referenceDate)
+    return PetAgeGroupUi(
+        key = "age:${descriptor.unit.name.lowercase()}:${descriptor.minimum}:${descriptor.maximum}",
+        title = petAgeLabel(descriptor),
+    )
+}
+
+internal const val BEFORE_BIRTH_DATE_AGE_GROUP_KEY = "before-birth-date"
+
+internal enum class AgeUnit {
     DAY,
     WEEK,
     MONTH,

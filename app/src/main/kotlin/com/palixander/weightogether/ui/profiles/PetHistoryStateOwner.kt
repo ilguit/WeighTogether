@@ -366,6 +366,7 @@ class PetHistoryStateOwner(
                         zoneId = zoneId,
                         locale = locale,
                         includeAll = true,
+                        birthDate = observedPet.birthDate,
                     )
                     // The selected range controls only the initial viewport and the rows shown
                     // below the chart. The chart remains horizontally scrollable across the full

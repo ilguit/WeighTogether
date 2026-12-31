@@ -1586,6 +1586,75 @@ class PetHistoryStateOwnerTest {
         collector.cancelAndJoin()
     }
 
+    @Test
+    fun `pet history rows carry age groups when pet has birth date`() = runBlocking {
+        val birthDate = PartialBirthDate.Day(LocalDate.of(2026, 1, 1))
+        val puppy = pet("puppy-age", "Бим").copy(
+            species = PetSpecies.DOG,
+            sex = PetSex.MALE,
+            birthDate = birthDate,
+        )
+        val history = MutableStateFlow(
+            listOf(
+                measurement("later", puppy.id, "2026-03-20T10:00:00Z", 4.0),
+                measurement("earlier", puppy.id, "2026-02-10T10:00:00Z", 3.8),
+                measurement("before", puppy.id, "2025-12-31T10:00:00Z", 3.5),
+            ),
+        )
+        val scope = testScope()
+        val owner = PetHistoryStateOwner(
+            puppy.id,
+            FakeRepository(pets = mapOf(puppy.id to puppy), histories = mapOf(puppy.id to history)),
+            scope,
+            clock,
+            zone,
+            Locale.US,
+        )
+        scope.launch { owner.uiState.collect() }
+        yield()
+
+        val rows = owner.uiState.value.measurements
+        assertEquals(listOf("later", "earlier", "before"), rows.map { it.id })
+        assertEquals(petAgeGroup(birthDate, LocalDate.of(2026, 3, 20)), rows[0].ageGroup)
+        assertEquals(petAgeGroup(birthDate, LocalDate.of(2026, 2, 10)), rows[1].ageGroup)
+        assertEquals(BEFORE_BIRTH_DATE_AGE_GROUP_KEY, rows[2].ageGroup?.key)
+        assertEquals(
+            listOf(
+                PetHistoryListEntry.AgeHeader(rows[0].ageGroup!!, firstMeasurementId = "later"),
+                PetHistoryListEntry.Measurement(rows[0]),
+                PetHistoryListEntry.AgeHeader(rows[1].ageGroup!!, firstMeasurementId = "earlier"),
+                PetHistoryListEntry.Measurement(rows[1]),
+                PetHistoryListEntry.AgeHeader(rows[2].ageGroup!!, firstMeasurementId = "before"),
+                PetHistoryListEntry.Measurement(rows[2]),
+            ),
+            petHistoryListEntries(rows),
+        )
+        scope.cancel()
+    }
+
+    @Test
+    fun `pet history rows without birth date have no age groups`() = runBlocking {
+        val history = MutableStateFlow(
+            listOf(measurement("one", luna.id, "2026-03-20T10:00:00Z", 4.0)),
+        )
+        val scope = testScope()
+        val owner = PetHistoryStateOwner(
+            luna.id,
+            FakeRepository(pets = mapOf(luna.id to luna), histories = mapOf(luna.id to history)),
+            scope,
+            clock,
+            zone,
+            Locale.US,
+        )
+        scope.launch { owner.uiState.collect() }
+        yield()
+
+        val row = owner.uiState.value.measurements.single()
+        assertNull(row.ageGroup)
+        assertEquals(listOf(PetHistoryListEntry.Measurement(row)), petHistoryListEntries(listOf(row)))
+        scope.cancel()
+    }
+
     private fun testScope(): CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
 
     private fun pet(id: String, name: String) = Pet(
