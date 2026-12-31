@@ -184,3 +184,40 @@ toggle-Row `toggleFocusModifier` (`focusRequester`) применяется `.the
 
 Итог по новым тестам шага 6 (`PetHistoryScreenUiTest`): **8 из 9 PASS**, 1 FAIL по дефекту продакшна (focus на toggle после сохранения).
 По новым тестам остальных шагов: шаги 1–5 на устройстве зелёные (миграция, репозитории, ManualWeight ru-RU, BLE-диалог, shared unit), кроме предсуществующих падений окружения, перечисленных выше.
+
+## Перепроверка после `05b07a53` (фикс разработчика: фокус + допуски shared-кейса)
+
+Developer: `05b07a53` — `toggleFocusModifier` перенесён до `.clickable(...)` в toggle-Row; в новом shared-кейсе `HistoryIndicatorsTestCases.commentedPetMeasurement…` геометрия сравнивается с допуском 1dp. Перепроверено на том же эмуляторе (`pixel_-_api_33_0`, API 33, ru-RU, density 420), APK пересобран из `05b07a53` + тестовых правок шага 7, точечно через `am instrument`:
+
+| Проверка | До фикса | После `05b07a53` |
+|---|---|---|
+| `PetHistoryScreenUiTest#successfulSaveFocusesToggleForCommentedRow` | FAIL (`Focused=false`) | **FAIL — по-прежнему** (детерминированно, 3 прогона: в классе ранее + 2 точечных) |
+| `PetHistoryScreenUiTest#successfulSaveTargetIsScrolledFocusedAndConsumedOnce` (контроль без комментария) | PASS | PASS |
+| Остальные 8 новых тестов шага 6 (точечно каждый) | PASS ×8 | **PASS ×8** (порядок модификаторов ничего не сломал) |
+| `HistoryIndicatorsDeviceTest#commentedPetMeasurement…` (device) | FAIL на геометрии `20.0.dp` vs `20.19dp` | **FAIL позже**: геометрия с допуском проходит, падение на строке 222 — `pet-history-comment-full-pet is not displayed` сразу после клика по toggle |
+| `HistoryIndicatorsTest` (unit/shared, Robolectric) | PASS 5/5 | **PASS 5/5** (+ `HistoryIndicatorsScreenshotTest` 1/1), точечный gradle-прогон на чистом дереве |
+| Существующие кейсы `HistoryIndicatorsDeviceTest` | 3 FAIL (среда AVD) | без изменений: `originAndEditMatrix…` (83.43 vs 88.76dp), `indicatorsFollowWeight…` (4.0 vs 4.19dp), `expandedTouchTarget…` (`Focused`) — класс итого 5 run / 4 fail, как раньше |
+
+### Фокус-тест: фактическое состояние после фикса
+
+- Узел найден и отображается: `Node #95 at (l=84.0, t=1647.0, r=744.0, b=1773.0)px, Tag: 'pet-history-toggle-measurement-12'`, `Role='Button'`, `StateDescription='Свёрнуто'`, Actions включают `RequestFocus`, но **`Focused = 'false'`** на момент `assertIsFocused()` (`PetHistoryScreenUiTest.kt:1167`, после `waitForIdle()`).
+- В logcat во время точечного прогона предупреждений `FocusRequester` / `not attached` нет (только дамп TestRunner).
+- Контрольный тест фокуса для строки **без** комментария проходит на том же эмуляторе и той же сборке.
+
+Вывод: перенос `focusRequester` до `clickable` сам по себе дефект не устранил. Кандидаты для developer (продакшн не правил — вне прав tester):
+
+1. Запрос фокуса может теряться при снятии цели: `onScrollToMeasurementHandled` в том же эффекте сразу обнуляет `scrollToMeasurementId`, из-за чего `toggleFocusModifier` отсоединяется от Row в том же кадре — если фокус применяется асинхронно, запрос может не успеть. Проверка: не отсоединять requester по handled, либо запрашивать фокус следующим кадром после очистки.
+2. Момент запроса: `scrollToItem` + `withFrameNanos {}` может опережать фактическую компоновку/лейаут элемента LazyColumn именно для вложенного toggle (для surface это не проявляется). Проверка: запрашивать фокус после подтверждённого лейаута цели (snapshotFlow по layout/position) или через `BringIntoViewRequester`.
+3. Ручная проверка на устройстве: клавиатурная/TalkBack-навигация после сохранения отредактированного прокомментированного замера — доходит ли фокус до toggle вне тестовой среды.
+
+### Shared-кейс на устройстве: новая точка падения
+
+После допуска 1dp падений по геометрии индикатора нет; тест доходит до строки 222 (`HistoryIndicatorsTestCases.kt`): клик по `pet-history-toggle-pet` (строка 221) → ожидается `pet-history-comment-full-pet` displayed. На AVD узел не отображается (детерминированно, точечно и в классе). В unit (Robolectric) тот же кейс проходит полностью, т.е. логика раскрытия в продакшне работает; на устройстве не исключено, что клик по центру toggle на одной из итераций (width/fontScale) не срабатывает или раскрывшийся узел оказывается вне видимой области корня. Для developer: при желании — диагностика bounds/кликабельности в этой точке на density 420; как минимум зафиксировать, что это среда/тест на устройстве, а не регрессия продакшна (unit зелёный).
+
+### Статус предсуществующих падений среды AVD (без изменений)
+
+- `HistoryIndicatorsDeviceTest`: 3 существующих кейса (геометрия human-карточки, точные dp при density 420, focus dismiss) — как в первом прогоне.
+- `PetHistoryScreenUiTest` класс целиком на AVD: массовые предсуществующие падения (double `setContent`, узлы LazyColumn вне вьюпорта, chart/reference not displayed) — не пересчитывались в этой перепроверке; новые тесты шага 6 точечно: **8/9 PASS, 1 FAIL по дефекту фокуса выше**.
+- `PetMeasurementDialogUiTest.creationValidates…` и `MeasurementsShellNavigationUiTest` plural-строка — предсуществующие, вне #156 (не менялись).
+
+Итог перепроверки: фикс `05b07a53` не сломал ничего из ранее зелёного (8 новых PetHistory + unit shared), но дефект фокуса на toggle прокомментированного замера **остаётся воспроизводимым** — возвращаю developer на доработку (п.1–3 выше). Shared device-кейс с комментарием на AVD остаётся красным по строке 222 при зелёном unit.
